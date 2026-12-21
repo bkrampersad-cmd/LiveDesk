@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code Rain</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+/* Code Rain - a LiveDesk interactive wallpaper.
+   Falling streams of glyphs. The mouse is a lens: streams near the pointer
+   glow white-hot and scramble. Click to send a shockwave through the rain. */
+
+const cfg = { color: "#22ff88", speed: 1, size: 18, rainbow: false, density: 1 };
+const GLYPHS = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789ABCDEFΞΣΔΛΨΩ<>/{}=+*";
+const c = document.getElementById("c"), ctx = c.getContext("2d");
+let W, H, dpr, cols = [], mouse = { x: -1e4, y: -1e4 }, waves = [];
+const hex = h => { const v = parseInt(h.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
+const pick = () => GLYPHS[(Math.random() * GLYPHS.length) | 0];
+
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  c.width = W * dpr; c.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const n = Math.ceil(W / cfg.size);
+  cols = Array.from({ length: n }, (_, i) => newCol(i, true));
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+}
+function newCol(i, anywhere) {
+  const rows = Math.ceil(H / cfg.size) + 2;
+  return { i, y: anywhere ? Math.random() * rows : -Math.random() * 20, v: (0.35 + Math.random() * 0.9),
+           len: 8 + (Math.random() * 26 | 0), chars: Array.from({ length: rows }, pick),
+           on: Math.random() < 0.75 * cfg.density, hue: Math.random() * 360 };
+}
+
+let T = 0, last = performance.now(), hueShift = 0;
+function frame(ms) {
+  const dt = Math.min(0.05, (ms - last) / 1000); last = ms; T += dt; hueShift += dt * 30;
+  const S = cfg.size, base = hex(cfg.color);
+  ctx.fillStyle = "rgba(0,0,0,0.16)"; ctx.fillRect(0, 0, W, H);       // trails
+  ctx.font = `${S}px "MS Gothic", "Consolas", monospace`;
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (const col of cols) {
+    if (!col.on) { if (Math.random() < dt * 0.25 * cfg.density) Object.assign(col, newCol(col.i, false), { on: true }); continue; }
+    const x = col.i * S + S / 2;
+    const near = Math.hypot(x - mouse.x, col.y * S - mouse.y);
+    const slow = near < 140 ? 0.35 + near / 220 : 1;                  // the lens slows streams down
+    col.y += col.v * cfg.speed * slow * dt * 22;
+    const head = col.y | 0;
+    if (Math.random() < 0.08) col.chars[(Math.random() * col.chars.length) | 0] = pick();
+    for (let k = 0; k < col.len; k++) {
+      const r = head - k;
+      if (r < 0 || r >= col.chars.length) continue;
+      const y = r * S, d = Math.hypot(x - mouse.x, y - mouse.y);
+      let a = 1 - k / col.len, glow = Math.max(0, 1 - d / 160);
+      for (const w of waves) { const dd = Math.abs(Math.hypot(x - w.x, y - w.y) - w.r); if (dd < 40) glow = Math.max(glow, (1 - dd / 40) * w.a); }
+      let rgbc = cfg.rainbow ? hsl((col.hue + hueShift + r * 4) % 360) : base;
+      if (k === 0) rgbc = [220, 255, 235];
+      const m = glow * 0.85;
+      const cc = [rgbc[0] + (255 - rgbc[0]) * m, rgbc[1] + (255 - rgbc[1]) * m, rgbc[2] + (255 - rgbc[2]) * m];
+      ctx.fillStyle = `rgba(${cc[0] | 0},${cc[1] | 0},${cc[2] | 0},${Math.min(1, a + glow)})`;
+      const ch = glow > 0.4 && Math.random() < 0.3 ? pick() : col.chars[r];
+      ctx.fillText(ch, x + (glow > 0.2 ? (Math.random() - 0.5) * glow * 3 : 0), y);
+    }
+    if ((head - col.len) * S > H) Object.assign(col, newCol(col.i, false));
+  }
+  for (let i = waves.length - 1; i >= 0; i--) {
+    const w = waves[i]; w.r += dt * 900; w.a -= dt * 0.7;
+    if (w.a <= 0) waves.splice(i, 1);
+  }
+  requestAnimationFrame(frame);
+}
+function hsl(h) {
+  const f = n => { const k = (n + h / 30) % 12; return 255 * (0.55 - 0.45 * Math.max(-1, Math.min(k - 3, 9 - k, 1))); };
+  return [f(0), f(8), f(4)];
+}
+
+addEventListener("mousemove", e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+addEventListener("mouseout", () => { mouse.x = mouse.y = -1e4; });
+addEventListener("mousedown", e => waves.push({ x: e.clientX, y: e.clientY, r: 0, a: 1 }));
+addEventListener("resize", resize);
+
+function livelyPropertyListener(name, val) {
+  if (name === "color") cfg.color = val;
+  else if (name === "speed") cfg.speed = +val;
+  else if (name === "size") { cfg.size = +val; resize(); }
+  else if (name === "rainbow") cfg.rainbow = !!val;
+  else if (name === "density") { cfg.density = +val; cols.forEach(cl => cl.on = Math.random() < 0.75 * cfg.density); }
+}
+
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

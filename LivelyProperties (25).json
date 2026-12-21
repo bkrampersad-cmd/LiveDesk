@@ -1,0 +1,60 @@
+{
+  "location": {
+    "type": "textbox",
+    "text": "Location (city, or auto)",
+    "value": "auto"
+  },
+  "units": {
+    "type": "dropdown",
+    "text": "Temperature",
+    "items": [
+      "°C",
+      "°F"
+    ],
+    "value": 0
+  },
+  "showInfo": {
+    "type": "checkbox",
+    "text": "Show temperature and conditions",
+    "value": true
+  },
+  "weather": {
+    "type": "dropdown",
+    "text": "Weather",
+    "items": [
+      "Live (real weather)",
+      "Clear",
+      "Cloudy",
+      "Rain",
+      "Thunderstorm",
+      "Snow",
+      "Fog"
+    ],
+    "value": 0
+  },
+  "time": {
+    "type": "dropdown",
+    "text": "Time of day",
+    "items": [
+      "Live (real time)",
+      "Sunrise",
+      "Midday",
+      "Sunset",
+      "Night"
+    ],
+    "value": 0
+  },
+  "wind": {
+    "type": "slider",
+    "text": "Mouse wind strength",
+    "min": 0,
+    "max": 3,
+    "step": 0.1,
+    "value": 1
+  },
+  "refresh": {
+    "type": "button",
+    "text": "Weather",
+    "value": "Refresh weather now"
+  }
+}

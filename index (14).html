@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fireworks</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #03040c; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+/* Fireworks - a LiveDesk interactive wallpaper.
+   A city skyline at night with a fireworks show. Click anywhere to launch a
+   shell that bursts where you clicked (peony, ring, willow, crossette or
+   heart). Shells also go up on their own every so often. */
+
+const cfg = { auto: 1, size: 1, trails: 1 };
+const c = document.getElementById("c"), ctx = c.getContext("2d");
+let W, H, dpr, sky, city, rockets = [], sparks = [], flash = 0;
+const rand = (a, b) => a + Math.random() * (b - a);
+const G = 120;   // gravity, px/s²
+
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // static sky + skyline, drawn once
+  sky = document.createElement("canvas"); sky.width = c.width; sky.height = c.height;
+  const s = sky.getContext("2d"); s.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const g = s.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#02030a"); g.addColorStop(0.7, "#0b1030"); g.addColorStop(1, "#1d1838");
+  s.fillStyle = g; s.fillRect(0, 0, W, H);
+  for (let i = 0; i < W * H / 6000; i++) { s.fillStyle = `rgba(255,255,255,${rand(0.1, 0.6)})`; s.fillRect(rand(0, W), rand(0, H * 0.6), 1, 1); }
+  city = document.createElement("canvas"); city.width = c.width; city.height = c.height;
+  const k = city.getContext("2d"); k.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const [shade, hMin, hMax, lit] of [["#0c0e1e", 0.08, 0.22, 0.15], ["#05060f", 0.05, 0.16, 0.35]]) {
+    let x = 0;
+    while (x < W) {
+      const bw = rand(30, 90), bh = H * rand(hMin, hMax);
+      k.fillStyle = shade; k.fillRect(x, H - bh, bw, bh);
+      if (Math.random() < 0.2) k.fillRect(x + bw / 2 - 1, H - bh - rand(10, 40), 2, 40);    // antenna
+      for (let wy = H - bh + 8; wy < H - 6; wy += 9) for (let wx = x + 5; wx < x + bw - 5; wx += 8)
+        if (Math.random() < lit) { k.fillStyle = `rgba(255,${rand(190, 230) | 0},${rand(120, 170) | 0},${rand(0.4, 0.9)})`; k.fillRect(wx, wy, 3, 4); }
+      x += bw + rand(0, 6);
+    }
+  }
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+}
+
+const PALETTE = ["#ff4d4d", "#ffb347", "#ffe066", "#7dff7a", "#5ecbff", "#b37dff", "#ff7de0", "#ffffff"];
+const TYPES = ["peony", "ring", "willow", "crossette", "heart", "peony", "chrysanthemum"];
+
+function launch(tx, ty) {
+  const x0 = tx + rand(-W * 0.05, W * 0.05), y0 = H;
+  const ty2 = Math.min(ty, H * 0.75);
+  // time to apex so the shell bursts at the target height
+  const vy = -Math.sqrt(2 * G * (y0 - ty2)), t = -vy / G;
+  rockets.push({ x: x0, y: y0, vx: (tx - x0) / t, vy, tx, ty: ty2, color: PALETTE[(Math.random() * PALETTE.length) | 0],
+    type: TYPES[(Math.random() * TYPES.length) | 0] });
+}
+
+function burst(r) {
+  const n = Math.round(rand(70, 120) * cfg.size), sp = rand(130, 200) * cfg.size;
+  const col2 = Math.random() < 0.4 ? PALETTE[(Math.random() * PALETTE.length) | 0] : r.color;
+  flash = Math.min(1, flash + 0.35);
+  const add = (vx, vy, o = {}) => sparks.push(Object.assign({ x: r.x, y: r.y, vx, vy, life: rand(1.2, 2.0), age: 0,
+    color: Math.random() < 0.5 ? r.color : col2, drag: 1.4, fall: 1, trail: [] }, o));
+  if (r.type === "ring") {
+    for (let i = 0; i < n; i++) { const a = i / n * 6.283; add(Math.cos(a) * sp, Math.sin(a) * sp * 0.6); }
+  } else if (r.type === "heart") {
+    for (let i = 0; i < n; i++) {
+      const a = i / n * 6.283, hx = 16 * Math.sin(a) ** 3, hy = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a));
+      add(hx * sp / 16, hy * sp / 16, { color: "#ff5e8a" });
+    }
+  } else if (r.type === "willow") {
+    for (let i = 0; i < n; i++) { const a = rand(0, 6.283), v = sp * Math.sqrt(Math.random()) * 0.8;
+      add(Math.cos(a) * v, Math.sin(a) * v, { color: "#ffcf6e", life: rand(2.8, 3.8), drag: 2.4, fall: 0.6 }); }
+  } else if (r.type === "crossette") {
+    for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; add(Math.cos(a) * sp * 0.8, Math.sin(a) * sp * 0.8, { split: true, life: 0.8 }); }
+  } else {      // peony / chrysanthemum: uniform sphere
+    const chry = r.type === "chrysanthemum";
+    for (let i = 0; i < n; i++) { const a = rand(0, 6.283), v = sp * Math.cbrt(Math.random());
+      add(Math.cos(a) * v, Math.sin(a) * v, chry ? { life: rand(1.6, 2.4), glitter: true } : {}); }
+  }
+}
+
+let last = performance.now(), nextAuto = 0.2;
+function frame(ms) {
+  const dt = Math.min(0.05, (ms - last) / 1000); last = ms;
+  // auto show
+  if (cfg.auto > 0 && (nextAuto -= dt) <= 0) {
+    launch(rand(W * 0.1, W * 0.9), rand(H * 0.15, H * 0.45));
+    nextAuto = rand(0.6, 2.4) / cfg.auto;
+    if (Math.random() < 0.15) for (let i = 0; i < 3; i++) setTimeout(() => launch(rand(W * 0.2, W * 0.8), rand(H * 0.15, H * 0.4)), i * 180);
+  }
+  // fade previous frame (trails) then redraw static scene faintly
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1 - 0.75 * cfg.trails * 0.9;
+  ctx.drawImage(sky, 0, 0, W, H);
+  ctx.globalAlpha = 1;
+  if (flash > 0) { ctx.fillStyle = `rgba(90,80,140,${flash * 0.15})`; ctx.fillRect(0, 0, W, H); flash = Math.max(0, flash - dt * 1.5); }
+
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = rockets.length - 1; i >= 0; i--) {
+    const r = rockets[i];
+    r.vy += G * dt; r.x += r.vx * dt; r.y += r.vy * dt;
+    ctx.fillStyle = "#ffd9a0"; ctx.fillRect(r.x - 1, r.y - 1, 2, 3);
+    sparks.push({ x: r.x, y: r.y + 2, vx: rand(-10, 10), vy: rand(10, 40), life: 0.4, age: 0, color: "#ffb060", drag: 2, fall: 0.3, trail: [], tiny: true });
+    if (r.vy >= 0) { burst(r); rockets.splice(i, 1); }
+  }
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const p = sparks[i];
+    p.age += dt;
+    if (p.age > p.life) {
+      if (p.split) for (let k = 0; k < 10; k++) { const a = rand(0, 6.283); sparks.push({ x: p.x, y: p.y, vx: Math.cos(a) * 70 + p.vx * 0.3, vy: Math.sin(a) * 70 + p.vy * 0.3, life: rand(0.7, 1.1), age: 0, color: p.color, drag: 1.5, fall: 1, trail: [] }); }
+      sparks.splice(i, 1); continue;
+    }
+    const drag = Math.exp(-p.drag * dt);
+    p.vx *= drag; p.vy = p.vy * drag + G * p.fall * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    const k = 1 - p.age / p.life;
+    let a = k * k;
+    if (p.glitter) a *= Math.random() < 0.5 ? 1 : 0.2;
+    ctx.globalAlpha = a; ctx.fillStyle = p.color;
+    const s = p.tiny ? 1.2 : 2.6 * cfg.size;
+    ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
+    if (!p.tiny) { ctx.globalAlpha = a * 0.18; ctx.fillRect(p.x - s * 1.5, p.y - s * 1.5, s * 3, s * 3); }
+  }
+  ctx.globalAlpha = 1;
+  if (sparks.length > 6000) sparks.splice(0, sparks.length - 6000);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.drawImage(city, 0, 0, W, H);
+  requestAnimationFrame(frame);
+}
+
+addEventListener("mousedown", e => launch(e.clientX, e.clientY));
+addEventListener("resize", resize);
+
+function livelyPropertyListener(name, val) {
+  if (name === "auto") cfg.auto = +val;
+  else if (name === "size") cfg.size = +val;
+  else if (name === "trails") cfg.trails = +val;
+}
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "hue":       { "type": "slider", "text": "Aurora color", "min": 0, "max": 360, "step": 5, "value": 150 },
+  "showClock": { "type": "checkbox", "text": "Show the clock", "value": true },
+  "h24":       { "type": "checkbox", "text": "24-hour time", "value": false },
+  "stars":     { "type": "checkbox", "text": "Twinkling stars", "value": true }
+}

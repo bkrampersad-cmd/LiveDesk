@@ -1,0 +1,3 @@
+{ "id": "", "title": "Aurora Clock", "type": "web", "source": "index.html", "thumbnail": "thumbnail.png",
+  "author": "LiveDesk", "description": "Live: drifting aurora curtains and a clock. The light follows your mouse.",
+  "lively_properties": true }

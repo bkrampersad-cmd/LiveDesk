@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lava Lamp</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #12061e; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+/* Lava Lamp - a LiveDesk interactive wallpaper (WebGL).
+   Warm blobs of wax rise, cool, and sink, merging and splitting as they go.
+   Your cursor is a heat lamp: blobs near it warm up, stretch and rise.
+   Click to drop in a new blob. */
+
+const cfg = { palette: 0, blobs: 12, speed: 1 };
+const PALETTES = [   // [background top, background bottom, wax core, wax edge]
+  [[0.10, 0.02, 0.16], [0.30, 0.04, 0.12], [1.00, 0.55, 0.12], [0.95, 0.15, 0.10]],   // classic
+  [[0.05, 0.02, 0.15], [0.12, 0.03, 0.25], [1.00, 0.45, 0.85], [0.55, 0.15, 0.95]],   // purple / pink
+  [[0.01, 0.06, 0.12], [0.02, 0.12, 0.20], [0.35, 1.00, 0.85], [0.05, 0.45, 0.90]],   // teal
+  [[0.02, 0.06, 0.02], [0.05, 0.14, 0.04], [0.85, 1.00, 0.30], [0.20, 0.75, 0.15]]    // lime
+];
+const MAX = 24;
+const c = document.getElementById("c");
+const gl = c.getContext("webgl", { antialias: false, premultipliedAlpha: false });
+let W, H, dpr, prog, blobs = [], uniforms = {};
+const mouse = { x: 0.5, y: 0.5, on: false, t: 0 };
+
+const VS = "attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }";
+const FS = `
+precision highp float;
+uniform vec2 uRes;
+uniform vec3 uBlobs[${MAX}];   // x, y (0..1, y up), radius
+uniform int uCount;
+uniform vec3 uBgTop, uBgBot, uCore, uEdge;
+uniform vec2 uMouse; uniform float uHeat;
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  float aspect = uRes.x / uRes.y;
+  vec2 p = vec2(uv.x * aspect, uv.y);
+  float f = 0.0;
+  for (int i = 0; i < ${MAX}; i++) {
+    if (i >= uCount) break;
+    vec3 b = uBlobs[i];
+    vec2 d = p - vec2(b.x * aspect, b.y);
+    f += b.z * b.z / (dot(d, d) + 1e-4);
+  }
+  vec3 bg = mix(uBgBot, uBgTop, uv.y);
+  // warm glow from the lamp's base and the cursor "heat lamp"
+  bg += uEdge * 0.25 * pow(1.0 - uv.y, 3.0);
+  vec2 md = p - vec2(uMouse.x * aspect, uMouse.y);
+  bg += uCore * 0.10 * uHeat * exp(-dot(md, md) * 18.0);
+  // wax
+  float edge = smoothstep(0.9, 1.05, f);
+  float core = smoothstep(1.2, 4.0, f);
+  vec3 wax = mix(uEdge, uCore, core);
+  wax += vec3(1.0) * 0.25 * smoothstep(3.0, 8.0, f);                   // hot center
+  float rim = smoothstep(0.55, 0.95, f) * (1.0 - edge);                 // soft glow around blobs
+  vec3 col = mix(bg + uEdge * rim * 0.35, wax, edge);
+  // glass highlight + vignette
+  col += vec3(0.06) * smoothstep(0.12, 0.0, abs(uv.x - 0.18)) ;
+  col *= 0.75 + 0.25 * smoothstep(1.1, 0.3, length((uv - 0.5) * vec2(1.2, 1.0)));
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+function shader(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+  return s;
+}
+function init() {
+  prog = gl.createProgram();
+  gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  for (const n of ["uRes", "uBlobs", "uCount", "uBgTop", "uBgBot", "uCore", "uEdge", "uMouse", "uHeat"]) uniforms[n] = gl.getUniformLocation(prog, n);
+  spawn(cfg.blobs);
+}
+function newBlob(x, y, r) {
+  return { x: x ?? Math.random(), y: y ?? Math.random(), r: r ?? (0.06 + Math.random() * 0.06), vx: 0, vy: 0,
+           temp: Math.random(), ph: Math.random() * 6.3 };
+}
+function spawn(n) { while (blobs.length < n) blobs.push(newBlob()); blobs.length = Math.min(blobs.length, Math.max(n, blobs.length > n ? n : blobs.length)); }
+function resize() {
+  dpr = Math.min(1.5, devicePixelRatio || 1);       // a full-screen shader: no need for more than 1.5x
+  W = innerWidth; H = innerHeight;
+  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+  gl.viewport(0, 0, c.width, c.height);
+}
+
+let T = 0, last = performance.now();
+const buf = new Float32Array(MAX * 3);
+function frame(ms) {
+  const dt = Math.min(0.05, (ms - last) / 1000) * cfg.speed; last = ms; T += dt;
+  const heatOn = mouse.on && performance.now() - mouse.t < 3000 ? 1 : 0;
+  for (const b of blobs) {
+    // heat at the bottom, cool at the top; buoyancy follows temperature
+    if (b.y < 0.15) b.temp += dt * 0.25;
+    if (b.y > 0.85) b.temp -= dt * 0.25;
+    b.temp += (0.5 - b.temp) * dt * 0.02;
+    if (heatOn) {
+      const dx = b.x - mouse.x, dy = b.y - mouse.y, d2 = dx * dx * 3 + dy * dy;
+      if (d2 < 0.06) { b.temp += dt * 0.9 * (1 - d2 / 0.06); b.vx += -dx * dt * 0.4; }
+    }
+    b.temp = Math.max(0, Math.min(1, b.temp));
+    b.vy += ((b.temp - 0.5) * 0.08 - b.vy) * dt * 0.8;
+    b.vx += (Math.sin(T * 0.3 + b.ph) * 0.01 - b.vx) * dt * 0.5;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.x < 0.06) b.vx += dt * 0.05; if (b.x > 0.94) b.vx -= dt * 0.05;
+    b.y = Math.max(-0.05, Math.min(1.05, b.y));
+  }
+  const n = Math.min(MAX, blobs.length);
+  for (let i = 0; i < n; i++) {
+    const b = blobs[i], stretch = 1 + Math.abs(b.vy) * 3;
+    buf[i * 3] = b.x; buf[i * 3 + 1] = b.y; buf[i * 3 + 2] = b.r * (0.9 + 0.1 * Math.sin(T + b.ph)) * Math.sqrt(stretch);
+  }
+  const P = PALETTES[cfg.palette] || PALETTES[0];
+  gl.uniform2f(uniforms.uRes, c.width, c.height);
+  gl.uniform3fv(uniforms.uBlobs, buf);
+  gl.uniform1i(uniforms.uCount, n);
+  gl.uniform3fv(uniforms.uBgTop, P[0]); gl.uniform3fv(uniforms.uBgBot, P[1]);
+  gl.uniform3fv(uniforms.uCore, P[2]); gl.uniform3fv(uniforms.uEdge, P[3]);
+  gl.uniform2f(uniforms.uMouse, mouse.x, mouse.y); gl.uniform1f(uniforms.uHeat, heatOn);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  requestAnimationFrame(frame);
+}
+
+addEventListener("mousemove", e => { mouse.x = e.clientX / W; mouse.y = 1 - e.clientY / H; mouse.on = true; mouse.t = performance.now(); });
+addEventListener("mouseout", () => { mouse.on = false; });
+addEventListener("mousedown", e => {
+  const b = newBlob(e.clientX / W, 1 - e.clientY / H, 0.05 + Math.random() * 0.03);
+  b.temp = 0.9;
+  blobs.push(b);
+  if (blobs.length > MAX) blobs.shift();
+});
+addEventListener("resize", resize);
+
+function livelyPropertyListener(name, val) {
+  if (name === "palette") cfg.palette = +val;
+  else if (name === "blobs") { cfg.blobs = +val; while (blobs.length < cfg.blobs) blobs.push(newBlob()); blobs.length = Math.min(blobs.length, cfg.blobs); }
+  else if (name === "speed") cfg.speed = +val;
+}
+
+resize(); init(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

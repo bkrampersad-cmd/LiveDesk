@@ -1,0 +1,26 @@
+{
+  "auto": {
+    "type": "slider",
+    "text": "Automatic show",
+    "min": 0,
+    "max": 3,
+    "step": 0.1,
+    "value": 1
+  },
+  "size": {
+    "type": "slider",
+    "text": "Burst size",
+    "min": 0.5,
+    "max": 2,
+    "step": 0.1,
+    "value": 1
+  },
+  "trails": {
+    "type": "slider",
+    "text": "Trails",
+    "min": 0,
+    "max": 1,
+    "step": 0.05,
+    "value": 1
+  }
+}

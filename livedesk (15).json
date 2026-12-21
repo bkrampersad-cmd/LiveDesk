@@ -1,0 +1,10 @@
+{
+  "id": "",
+  "type": "web",
+  "thumbnail": "thumbnail.png",
+  "author": "LiveDesk",
+  "lively_properties": true,
+  "title": "Fireworks",
+  "description": "Interactive: a fireworks show over a city skyline. Click anywhere to launch a shell that bursts where you clicked; shells also go up on their own.",
+  "source": "index.html"
+}

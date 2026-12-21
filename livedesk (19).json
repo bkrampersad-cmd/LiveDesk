@@ -1,0 +1,11 @@
+{
+  "id": "",
+  "type": "web",
+  "thumbnail": "thumbnail.png",
+  "author": "LiveDesk",
+  "lively_properties": true,
+  "title": "Galaxy",
+  "description": "Interactive: a turning spiral galaxy. Your mouse is a gravity well that bends the stars; click for a supernova.",
+  "source": "index.html",
+  "rev": 2
+}

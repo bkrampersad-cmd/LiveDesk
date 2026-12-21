@@ -1,0 +1,14 @@
+{
+  "id": "",
+  "title": "Fluids",
+  "type": "web",
+  "source": "index.html",
+  "thumbnail": "thumbnail.jpg",
+  "author": "PavelDoGreat",
+  "description": "Fluid simulation using WebGL, reacts with system audio & cursor. Click for a supernova burst of color.",
+  "lively_properties": true,
+  "origin": "lively:0wj1biqk.f41",
+  "license": "MIT (PavelDoGreat WebGL-Fluid-Simulation; Lively edits by rocksdanister); small LiveDesk changes, see LIVEDESK_CHANGES.txt",
+  "url": "https://github.com/rocksdanister/WebGL-Fluid-Simulation",
+  "rev": 3
+}

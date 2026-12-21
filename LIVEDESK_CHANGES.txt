@@ -1,0 +1,6 @@
+Changes made by LiveDesk (2026-10-07) to this MIT-licensed wallpaper.
+The original copyright and license notices are unchanged (LICENSE.txt).
+
+- js/script.js: click anywhere for a "supernova" - three rings of color
+  bursting outward from the click (applySupernovas). Toggle: "supernova".
+- LivelyProperties.json: added the "Click for a supernova" checkbox.

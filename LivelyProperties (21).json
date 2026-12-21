@@ -1,0 +1,29 @@
+{
+  "palette": {
+    "type": "dropdown",
+    "text": "Colors",
+    "items": [
+      "Classic orange",
+      "Purple & pink",
+      "Teal",
+      "Lime"
+    ],
+    "value": 0
+  },
+  "blobs": {
+    "type": "slider",
+    "text": "Blobs",
+    "min": 4,
+    "max": 24,
+    "step": 1,
+    "value": 12
+  },
+  "speed": {
+    "type": "slider",
+    "text": "Speed",
+    "min": 0.2,
+    "max": 3,
+    "step": 0.1,
+    "value": 1
+  }
+}

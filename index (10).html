@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Firefly Meadow</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0f24; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+/* Firefly Meadow - a LiveDesk interactive wallpaper.
+   A meadow at dusk. Fireflies drift and blink, and gather around your
+   cursor like it's a lantern. Click to scatter them. */
+
+const cfg = { count: 140, color: "#d8ff6a", attract: 1 };
+const c = document.getElementById("c"), ctx = c.getContext("2d");
+let W, H, dpr, flies = [], grass = [], trees = [], stars = [], hills = null;
+const mouse = { x: -1e4, y: -1e4, on: false, t: 0 };
+const rand = (a, b) => a + Math.random() * (b - a);
+let rgb = [216, 255, 106];
+const hexRgb = h => { const v = parseInt(h.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
+
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  c.width = W * dpr; c.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  stars = Array.from({ length: Math.round(W * H / 4500) }, () => ({ x: rand(0, W), y: rand(0, H * 0.55), s: rand(0.3, 1.4), p: rand(0, 6.3) }));
+  grass = Array.from({ length: Math.round(W / 4) }, () => ({ x: rand(0, W), h: rand(H * 0.04, H * 0.13), ph: rand(0, 6.3), lean: rand(-0.3, 0.3), dark: rand(0.5, 1) }));
+  trees = Array.from({ length: 5 }, (_, i) => ({ x: W * (i < 2 ? rand(0, 0.18) : rand(0.78, 1)), h: rand(H * 0.35, H * 0.55), w: rand(0.18, 0.28) }));
+  buildHills();
+  spawn(cfg.count);
+}
+function buildHills() {
+  hills = document.createElement("canvas"); hills.width = W * dpr; hills.height = H * dpr;
+  const g = hills.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const layers = [[H * 0.62, "#141a3a", 0.004], [H * 0.7, "#0f1530", 0.006], [H * 0.8, "#0a0f22", 0.003]];
+  for (const [y0, col, f] of layers) {
+    g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 8) g.lineTo(x, y0 - Math.sin(x * f + y0) * H * 0.04 - Math.sin(x * f * 3.1) * H * 0.012);
+    g.lineTo(W, H); g.fill();
+  }
+  // tree silhouettes
+  g.fillStyle = "#060914";
+  for (const t of trees) {
+    const base = H * 0.86;
+    g.fillRect(t.x - 5, base - t.h * 0.3, 10, t.h * 0.3);
+    for (let k = 0; k < 5; k++) {
+      const yy = base - t.h * (0.2 + k * 0.17), ww = t.h * t.w * (1 - k * 0.16);
+      g.beginPath(); g.moveTo(t.x - ww, yy); g.lineTo(t.x, yy - t.h * 0.26); g.lineTo(t.x + ww, yy); g.fill();
+    }
+  }
+}
+function spawn(n) {
+  while (flies.length < n) flies.push({ x: rand(0, W), y: rand(H * 0.45, H * 0.95), vx: 0, vy: 0, ph: rand(0, 6.3),
+    blink: rand(0.6, 1.6), wander: rand(0, 6.3), z: rand(0.5, 1.2) });
+  flies.length = n;
+}
+
+let T = 0, last = performance.now();
+function frame(ms) {
+  const dt = Math.min(0.05, (ms - last) / 1000); last = ms; T += dt;
+  // sky
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#070b1e"); g.addColorStop(0.5, "#1c2350"); g.addColorStop(0.68, "#4a3f6e"); g.addColorStop(0.75, "#6b4a63");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const s of stars) { ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.35 * Math.sin(T * 1.5 + s.p)})`; ctx.fillRect(s.x, s.y, s.s, s.s); }
+  // moon
+  const mx = W * 0.78, my = H * 0.18, mr = Math.max(18, H * 0.04);
+  const mg = ctx.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 5);
+  mg.addColorStop(0, "rgba(255,245,215,0.25)"); mg.addColorStop(1, "rgba(255,245,215,0)");
+  ctx.fillStyle = mg; ctx.fillRect(mx - mr * 5, my - mr * 5, mr * 10, mr * 10);
+  ctx.fillStyle = "#fff4d6"; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 6.283); ctx.fill();
+  ctx.drawImage(hills, 0, 0, W, H);
+
+  // fireflies (behind the front grass)
+  const lantern = mouse.on && performance.now() - mouse.t < 6000;
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  for (const f of flies) {
+    f.wander += (Math.random() - 0.5) * dt * 3;
+    let ax = Math.cos(f.wander) * 25, ay = Math.sin(f.wander) * 18;
+    if (lantern) {
+      const dx = mouse.x - f.x, dy = mouse.y - f.y, d = Math.hypot(dx, dy);
+      if (d < 420) {
+        const orbit = 50 + (f.ph % 1) * 60;      // circle the cursor rather than pile onto it
+        const k = cfg.attract * (d > orbit ? 90 : -60) / Math.max(d, 1);
+        ax += dx * k; ay += dy * k;
+        ax += -dy / Math.max(d, 1) * 40; ay += dx / Math.max(d, 1) * 40;
+      }
+    }
+    if (f.y < H * 0.4) ay += 20; if (f.y > H * 0.97) ay -= 30;
+    f.vx += (ax - f.vx * 0.9) * dt; f.vy += (ay - f.vy * 0.9) * dt;
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    if (f.x < -20) f.x = W + 20; if (f.x > W + 20) f.x = -20;
+    const glow = Math.max(0, Math.sin(T * f.blink + f.ph)) ** 3;
+    if (glow > 0.02) {
+      const r = (6 + glow * 16) * f.z;
+      const gg = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
+      gg.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${0.9 * glow})`); gg.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+      ctx.fillStyle = gg; ctx.fillRect(f.x - r, f.y - r, r * 2, r * 2);
+    }
+    ctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${0.25 + glow * 0.75})`;
+    ctx.fillRect(f.x - 1, f.y - 1, 2 * f.z, 2 * f.z);
+  }
+  ctx.restore();
+
+  // front grass sways; bends away from the cursor
+  ctx.lineWidth = 1.6;
+  for (const b of grass) {
+    const base = H + 2;
+    let sway = Math.sin(T * 1.3 + b.ph) * 0.08 + b.lean * 0.3;
+    const dx = b.x - mouse.x;
+    if (mouse.on && Math.abs(dx) < 90 && mouse.y > H - b.h * 1.3) sway += Math.sign(dx) * (1 - Math.abs(dx) / 90) * 0.5;
+    const tipx = b.x + Math.sin(sway) * b.h, tipy = base - Math.cos(sway) * b.h;
+    ctx.strokeStyle = `rgba(${8 * b.dark | 0},${18 * b.dark | 0},${16 * b.dark | 0},1)`;
+    ctx.beginPath(); ctx.moveTo(b.x, base); ctx.quadraticCurveTo(b.x + Math.sin(sway) * b.h * 0.3, base - b.h * 0.6, tipx, tipy); ctx.stroke();
+  }
+  requestAnimationFrame(frame);
+}
+
+addEventListener("mousemove", e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.on = true; mouse.t = performance.now(); });
+addEventListener("mouseout", () => { mouse.on = false; });
+addEventListener("mousedown", e => {
+  for (const f of flies) {
+    const dx = f.x - e.clientX, dy = f.y - e.clientY, d = Math.max(Math.hypot(dx, dy), 1);
+    if (d < 500) { const k = (500 - d) * 1.4 / d; f.vx += dx * k; f.vy += dy * k; f.ph = Math.PI / 2 / f.blink - T; }
+  }
+  mouse.t = 0;   // stop being a lantern for a moment so they actually scatter
+  setTimeout(() => { mouse.t = performance.now(); }, 2500);
+});
+addEventListener("resize", resize);
+
+function livelyPropertyListener(name, val) {
+  if (name === "count") { cfg.count = +val; spawn(cfg.count); }
+  else if (name === "color") { cfg.color = val; rgb = hexRgb(val); }
+  else if (name === "attract") cfg.attract = +val;
+}
+
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

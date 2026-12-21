@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Live Sky</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: "Segoe UI", system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #info { position: fixed; right: 2.2vw; bottom: 7vh; text-align: right; color: rgba(255,255,255,.9);
+          text-shadow: 0 2px 12px rgba(0,0,0,.55); pointer-events: none; transition: opacity .8s; }
+  #temp { font-size: 5.2vmin; font-weight: 200; line-height: 1; }
+  #cond { font-size: 1.7vmin; letter-spacing: .12em; text-transform: uppercase; opacity: .85; margin-top: .6vmin; }
+  #credit { font-size: 1.05vmin; opacity: .45; margin-top: .5vmin; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"><div id="temp"></div><div id="cond"></div><div id="credit">Weather data: Open-Meteo.com</div></div>
+<script>
+/* Live Sky - a LiveDesk wallpaper.
+   An outdoor scene whose sky follows the real sun position for your location
+   (sunrise, golden hour, sunset, twilight, stars and moon), with the real
+   current weather from Open-Meteo: clouds, rain, drizzle, snow, fog and
+   thunderstorms. Moving the mouse across the desktop blows like wind: it bends
+   the rain and snow, pushes the clouds and sways the trees.
+   Location: automatic (from your internet connection) or a city you type in
+   Customize. Works offline too (time of day only, last known weather). */
+
+// ------------------------------------------------------------ settings ---
+const cfg = {
+  location: "auto",     // "auto" or a city name
+  units: 0,             // 0 = °C, 1 = °F
+  showInfo: true,
+  weather: 0,           // 0 live, 1 clear, 2 cloudy, 3 rain, 4 storm, 5 snow, 6 fog
+  time: 0,              // 0 live, 1 sunrise, 2 midday, 3 sunset, 4 night
+  wind: 1               // mouse wind strength multiplier
+};
+
+// ------------------------------------------------------------- helpers ---
+const rad = Math.PI / 180;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+function hex(h) { const v = parseInt(h.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
+function mix(c1, c2, t) { return [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)]; }
+function rgb(c, a = 1) { return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; }
+function scale(c, k) { return [c[0] * k, c[1] * k, c[2] * k]; }
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+
+// --------------------------------------------------------- sun & moon ---
+function sunPos(date, lat, lon) {
+  const d = (date.getTime() - Date.UTC(2000, 0, 1, 12)) / 86400000;
+  const g = (357.529 + 0.98560028 * d) * rad;
+  const q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * rad;
+  const e = (23.439 - 0.00000036 * d) * rad;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const gmst = ((18.697374558 + 24.06570982441908 * d) % 24 + 24) % 24;
+  const ha = (gmst * 15 + lon) * rad - ra;
+  const la = lat * rad;
+  const alt = Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha));
+  const az = Math.atan2(Math.sin(ha), Math.cos(ha) * Math.sin(la) - Math.tan(dec) * Math.cos(la));
+  return { alt: alt / rad, az: (az / rad + 180 + 360) % 360, ha, dec };   // az from north, clockwise
+}
+function moonPhase(date) {        // 0 new .. 0.5 full .. 1 new
+  const syn = 29.530588853, ref = Date.UTC(2000, 0, 6, 18, 14);
+  return (((date - ref) / 86400000) % syn + syn) % syn / syn;
+}
+
+// ------------------------------------------------------------ weather ---
+// WMO weather codes -> what to draw
+function describe(code) {
+  const c = code | 0;
+  if (c === 0) return { text: "Clear", kind: "clear" };
+  if (c === 1) return { text: "Mostly clear", kind: "clear" };
+  if (c === 2) return { text: "Partly cloudy", kind: "cloudy" };
+  if (c === 3) return { text: "Overcast", kind: "cloudy" };
+  if (c === 45 || c === 48) return { text: "Fog", kind: "fog" };
+  if (c >= 51 && c <= 57) return { text: "Drizzle", kind: "drizzle" };
+  if (c >= 61 && c <= 67) return { text: c >= 66 ? "Freezing rain" : c === 65 ? "Heavy rain" : "Rain", kind: "rain" };
+  if (c >= 71 && c <= 77) return { text: c === 75 ? "Heavy snow" : "Snow", kind: "snow" };
+  if (c >= 80 && c <= 82) return { text: "Rain showers", kind: "rain" };
+  if (c === 85 || c === 86) return { text: "Snow showers", kind: "snow" };
+  if (c >= 95) return { text: "Thunderstorm", kind: "storm" };
+  return { text: "", kind: "clear" };
+}
+const live = store.get("liveSky.weather") || null;          // last good reading (offline start)
+let wx = live || { code: 1, cloud: 20, precip: 0, temp: null, windSpeed: 8, windDir: 270, city: "" };
+let place = store.get("liveSky.place") || null;              // {lat, lon, city}
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+async function locate() {
+  const want = (cfg.location || "auto").trim();
+  if (want && want.toLowerCase() !== "auto") {
+    if (place && place.query === want) return place;
+    const g = await getJSON("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + encodeURIComponent(want));
+    if (g.results && g.results.length) {
+      const r = g.results[0];
+      place = { lat: r.latitude, lon: r.longitude, city: r.name, query: want };
+      store.set("liveSky.place", place);
+      return place;
+    }
+  }
+  if (place && !place.query) return place;
+  const ip = await getJSON("https://get.geojs.io/v1/ip/geo.json");
+  place = { lat: +ip.latitude, lon: +ip.longitude, city: ip.city || "" };
+  store.set("liveSky.place", place);
+  return place;
+}
+async function refreshWeather() {
+  try {
+    const p = await locate();
+    const u = "https://api.open-meteo.com/v1/forecast?latitude=" + p.lat + "&longitude=" + p.lon +
+      "&current=temperature_2m,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m&timezone=auto&forecast_days=1";
+    const j = await getJSON(u);
+    const c = j.current;
+    wx = { code: c.weather_code, cloud: c.cloud_cover, precip: c.precipitation, temp: c.temperature_2m,
+           windSpeed: c.wind_speed_10m, windDir: c.wind_direction_10m, city: p.city };
+    store.set("liveSky.weather", wx);
+  } catch (e) {
+    console.warn("Live Sky: weather unavailable, using last known", e);
+  }
+  applyWeather();
+}
+function fallbackPlace() {          // no network: guess longitude from the time zone
+  const lon = -new Date().getTimezoneOffset() / 4;
+  return { lat: 40, lon, city: "" };
+}
+
+// --------------------------------------------------------- scene state ---
+const c = document.getElementById("c"), ctx = c.getContext("2d");
+let W, H, dpr, horizon, waterTop, waterBot;
+let land = null, landKey = "";           // cached landscape canvas
+let cloudSprites = [], clouds = [], drops = [], flakes = [], leaves = [], splashes = [], stars = [];
+let state = { kind: "clear", cloud: 20, precip: 0 };
+let wind = 0, gust = 0, flash = 0, nextBolt = 0, bolt = null;
+let light = { sky: null, amb: 1 };
+const R = rng(20261006);
+
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  c.width = W * dpr; c.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  horizon = H * 0.60; waterTop = H * 0.665; waterBot = H * 0.80;
+  const r = rng(7);
+  stars = Array.from({ length: Math.round(W * H / 2600) }, () => ({ x: r() * W, y: r() * horizon * 0.95,
+    s: r() * 1.3 + .3, p: r() * 6.28 }));
+  landKey = "";
+  applyWeather();
+}
+
+function applyWeather() {
+  let kind, cloud = wx.cloud ?? 30, precip = wx.precip ?? 0;
+  const forced = ["", "clear", "cloudy", "rain", "storm", "snow", "fog"][cfg.weather];
+  if (forced) {
+    kind = forced;
+    cloud = { clear: 8, cloudy: 80, rain: 92, storm: 100, snow: 90, fog: 70 }[forced];
+    precip = { rain: 2.5, storm: 6, snow: 1.5 }[forced] || 0;
+  } else {
+    kind = describe(wx.code).kind;
+    if (kind === "rain" && precip < .3) precip = .8;
+    if (kind === "drizzle") precip = Math.max(precip, .3);
+    if (kind === "snow" && precip < .2) precip = .6;
+    if (kind === "storm") precip = Math.max(precip, 3);
+  }
+  state = { kind, cloud: clamp(cloud, 0, 100), precip };
+  // precipitation particle budget
+  const n = kind === "rain" ? clamp(150 + precip * 160, 150, 1100) : kind === "storm" ? clamp(500 + precip * 120, 600, 1300)
+          : kind === "drizzle" ? 260 : 0;
+  while (drops.length < n) drops.push(newDrop(true));
+  drops.length = n;
+  const f = kind === "snow" ? clamp(220 + precip * 200, 220, 900) : 0;
+  while (flakes.length < f) flakes.push(newFlake(true));
+  flakes.length = f;
+  if (leaves.length === 0) for (let i = 0; i < 14; i++) leaves.push(newLeaf(true));
+  buildClouds();
+  updateInfo();
+}
+
+function updateInfo() {
+  const el = document.getElementById("info");
+  el.style.opacity = cfg.showInfo ? 1 : 0;
+  const t = wx.temp;
+  document.getElementById("temp").textContent = t == null ? "" :
+    Math.round(cfg.units ? t * 9 / 5 + 32 : t) + "°";
+  const d = cfg.weather ? ["", "Clear", "Cloudy", "Rain", "Thunderstorm", "Snow", "Fog"][cfg.weather] : describe(wx.code).text;
+  document.getElementById("cond").textContent = [d, wx.city].filter(Boolean).join("  ·  ");
+}
+
+// ----------------------------------------------------------- particles ---
+function newDrop(anywhere) {
+  return { x: R() * (W + 400) - 200, y: anywhere ? R() * H : -20 - R() * 200, v: 0.85 + R() * 0.5, l: 10 + R() * 14,
+           z: R() };
+}
+function newFlake(anywhere) {
+  return { x: R() * (W + 300) - 150, y: anywhere ? R() * H : -10 - R() * 60, r: 0.8 + R() * 2.4, v: 0.5 + R(), p: R() * 6.28 };
+}
+function newLeaf(anywhere) {
+  return { x: anywhere ? R() * W : (wind > 0 ? -20 : W + 20), y: horizon + R() * (H - horizon) * 0.9,
+           a: R() * 6.28, s: 2 + R() * 3, vy: 0, life: 0 };
+}
+
+// --------------------------------------------------------------- clouds ---
+function buildClouds() {
+  const n = Math.round(state.cloud / 100 * 16) + (state.kind === "storm" ? 4 : 0);
+  if (clouds.length !== n) {
+    clouds = Array.from({ length: n }, (_, i) => ({ x: R() * W * 1.4 - W * .2, y: H * (0.04 + R() * 0.36),
+      s: 0.5 + R() * 0.9, sprite: i % 6, depth: 0.4 + R() * 0.6 }));
+  }
+  cloudSprites = [];
+}
+function makeCloudSprite(seed, tintTop, tintBottom, alpha) {
+  // A cumulus puff: overlapping soft circles piled up from a flat-ish base,
+  // lit from above (tintTop) and shaded underneath (tintBottom).
+  const r = rng(seed), w = 560, h = 240, cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  const g = cv.getContext("2d");
+  const baseY = h * 0.78, puffs = [];
+  for (let i = 0; i < 70; i++) {
+    const t = r(), x = w * (0.12 + t * 0.76);
+    const hump = Math.sin(t * Math.PI);                       // taller in the middle
+    const rr = 16 + r() * 30 * (0.5 + hump);
+    puffs.push([x, baseY - rr * 0.55 - hump * h * 0.28 * r(), rr]);
+  }
+  puffs.sort((a, b) => b[1] - a[1]);                          // back (low) to front (high)
+  for (const [x, y, rr] of puffs) {
+    const grad = g.createRadialGradient(x - rr * 0.15, y - rr * 0.25, rr * 0.05, x, y, rr);
+    const shadeK = clamp((y - h * 0.25) / (baseY - h * 0.25), 0, 1);
+    const col = mix(tintTop, tintBottom, shadeK * 0.75);
+    grad.addColorStop(0, rgb(col, alpha * 0.55));
+    grad.addColorStop(0.5, rgb(col, alpha * 0.4));
+    grad.addColorStop(1, rgb(col, 0));
+    g.fillStyle = grad; g.beginPath(); g.arc(x, y, rr, 0, 6.283); g.fill();
+  }
+  // soften the flat base
+  g.globalCompositeOperation = "destination-out";
+  const fade = g.createLinearGradient(0, baseY - 10, 0, h);
+  fade.addColorStop(0, "rgba(0,0,0,0)"); fade.addColorStop(1, "rgba(0,0,0,1)");
+  g.fillStyle = fade; g.fillRect(0, baseY - 10, w, h - baseY + 10);
+  return cv;
+}
+function cloudTints(alt, overcast, storm) {
+  const keys = [   // [alt, top, bottom, alpha]
+    [-14, [52, 58, 80], [26, 30, 44], 0.55],
+    [-5, [170, 112, 136], [62, 54, 86], 0.8],
+    [2, [255, 178, 140], [128, 96, 128], 0.9],
+    [10, [255, 236, 214], [168, 168, 188], 0.92],
+    [25, [255, 255, 255], [196, 204, 218], 0.92]
+  ];
+  let i = 0; while (i < keys.length - 2 && alt > keys[i + 1][0]) i++;
+  const a = keys[i], b = keys[i + 1], t = clamp((alt - a[0]) / (b[0] - a[0]), 0, 1);
+  let top = mix(a[1], b[1], t), bottom = mix(a[2], b[2], t), alpha = lerp(a[3], b[3], t);
+  const gray = alt > -4 ? [150, 156, 166] : [34, 38, 48];
+  top = mix(top, gray, overcast * 0.45 + storm * 0.5);
+  bottom = mix(bottom, scale(gray, 0.55), overcast * 0.5 + storm * 0.6);
+  return { top, bottom, alpha: Math.min(1, alpha + storm * 0.1) };
+}
+
+// ---------------------------------------------------------------- sky ---
+const SKY = [   // sun altitude -> [top, mid, horizon]
+  [-18, "#02030a", "#04081a", "#0a1024"],
+  [-10, "#070d26", "#141a42", "#2b2550"],
+  [-4,  "#18244f", "#4b3c6e", "#c86a5a"],
+  [0,   "#2c4a86", "#a8678a", "#ffa15e"],
+  [5,   "#3a69b0", "#8fa9d4", "#ffcf8f"],
+  [15,  "#2f6fca", "#73ade6", "#c4e1f6"],
+  [60,  "#1c5fc4", "#5c9fe6", "#acd5f5"]
+];
+function skyAt(alt) {
+  let i = 0;
+  while (i < SKY.length - 2 && alt > SKY[i + 1][0]) i++;
+  const a = SKY[i], b = SKY[i + 1], t = clamp((alt - a[0]) / (b[0] - a[0]), 0, 1);
+  return [1, 2, 3].map(k => mix(hex(a[k]), hex(b[k]), t));
+}
+function ambientAt(alt) { return clamp(0.13 + (alt + 10) / 22 * 0.87, 0.13, 1); }
+
+// ----------------------------------------------------------- landscape ---
+function buildLand(amb, haze, warm) {
+  const cv = document.createElement("canvas"); cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const r = rng(42);
+  const shade = (base, k, h) => rgb(mix(scale(mix(hex(base), warm, .12 * amb), amb * k), haze, h));
+  // far mountains
+  const ridge = (y0, amp, f1, f2, seed) => { const rr = rng(seed); const ph = [rr() * 9, rr() * 9, rr() * 9];
+    return x => y0 - amp * (0.55 * Math.sin(x * f1 + ph[0]) + 0.3 * Math.sin(x * f2 + ph[1]) + 0.15 * Math.sin(x * f2 * 2.7 + ph[2]) + 1) / 2; };
+  const layers = [
+    { f: ridge(horizon + 6, H * 0.22, 0.004, 0.011, 3), col: "#5a6f95", k: 0.9, h: 0.55 },
+    { f: ridge(horizon + 10, H * 0.14, 0.006, 0.019, 9), col: "#3d5574", k: 0.8, h: 0.35 },
+    { f: ridge(waterTop + 4, H * 0.08, 0.009, 0.027, 15), col: "#2b4a3c", k: 0.75, h: 0.18 }
+  ];
+  layers.forEach((L, i) => {
+    g.fillStyle = shade(L.col, L.k, L.h);
+    g.beginPath(); g.moveTo(0, waterTop + 6);
+    for (let x = 0; x <= W; x += 6) g.lineTo(x, L.f(x));
+    g.lineTo(W, waterTop + 6); g.closePath(); g.fill();
+    if (i === 0) {   // snowy peaks on the far range (always a little, more when it snows)
+      const top = horizon - H * 0.22, snowy = state.kind === "snow" ? 0.95 : 0.55;
+      const sg = g.createLinearGradient(0, top, 0, top + H * (state.kind === "snow" ? 0.12 : 0.06));
+      sg.addColorStop(0, rgb(scale([240, 244, 250], clamp(amb + 0.1, 0.15, 1)), snowy));
+      sg.addColorStop(1, rgb(scale([240, 244, 250], amb), 0));
+      g.globalCompositeOperation = "source-atop"; g.fillStyle = sg; g.fillRect(0, top, W, H * 0.2);
+      g.globalCompositeOperation = "source-over";
+    }
+  });
+  // distant tree line along the far shore
+  g.fillStyle = shade("#1e3a2c", 0.7, 0.12);
+  for (let x = 0; x < W; x += 5) {
+    const h = 6 + r() * 16 + 8 * Math.sin(x * 0.02);
+    g.beginPath(); g.moveTo(x - 4, waterTop + 2); g.lineTo(x, waterTop + 2 - h); g.lineTo(x + 4, waterTop + 2); g.fill();
+  }
+  // ---- front layer (meadow, cabin) drawn after the lake ----
+  const front = document.createElement("canvas"); front.width = W * dpr; front.height = H * dpr;
+  { const g = front.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); buildLand.frontG = g; }
+  buildLand.front = front;
+  return cv;
+}
+function buildFront(amb, haze, warm) {
+  const g = buildLand.frontG;
+  g.clearRect(0, 0, W, H);
+  const shade = (base, k, h) => rgb(mix(scale(mix(hex(base), warm, .12 * amb), amb * k), haze, h));
+  const ridge = (y0, amp, f1, f2, seed) => { const rr = rng(seed); const ph = [rr() * 9, rr() * 9, rr() * 9];
+    return x => y0 - amp * (0.55 * Math.sin(x * f1 + ph[0]) + 0.3 * Math.sin(x * f2 + ph[1]) + 0.15 * Math.sin(x * f2 * 2.7 + ph[2]) + 1) / 2; };
+  // foreground meadow
+  const fg = ridge(waterBot + 4, H * 0.07, 0.003, 0.013, 21);
+  const grad = g.createLinearGradient(0, waterBot - 20, 0, H);
+  grad.addColorStop(0, shade(state.kind === "snow" ? "#c9d3dd" : "#3f6b3a", 0.85, 0.05));
+  grad.addColorStop(1, shade(state.kind === "snow" ? "#9aa6b4" : "#1d3a1f", 0.7, 0));
+  g.fillStyle = grad;
+  g.beginPath(); g.moveTo(0, H);
+  for (let x = 0; x <= W; x += 6) g.lineTo(x, fg(x));
+  g.lineTo(W, H); g.closePath(); g.fill();
+  // cabin (right third)
+  const cx = W * 0.72, cy = fg(W * 0.72) + 4, cw = Math.max(70, W * 0.05), ch = cw * 0.62;
+  g.fillStyle = shade("#4a3324", 0.8, 0);
+  g.fillRect(cx - cw / 2, cy - ch, cw, ch);
+  g.fillStyle = shade(state.kind === "snow" ? "#dfe6ee" : "#2a1d16", 0.8, 0);
+  g.beginPath(); g.moveTo(cx - cw * .62, cy - ch); g.lineTo(cx, cy - ch - cw * .45); g.lineTo(cx + cw * .62, cy - ch); g.fill();
+  g.fillStyle = shade("#3a2a20", 0.8, 0);
+  g.fillRect(cx + cw * .18, cy - ch - cw * .42, cw * .1, cw * .22);           // chimney
+  buildLand.cabin = { x: cx, y: cy, w: cw, h: ch };
+  buildLand.fg = fg;
+}
+
+// --------------------------------------------------------------- trees ---
+let trees = [];
+function placeTrees() {
+  const r = rng(99);
+  trees = [];
+  for (let i = 0; i < 9; i++) {
+    let x = r() * W;
+    if (Math.abs(x - W * 0.72) < W * 0.07) x += W * 0.12;
+    trees.push({ x, h: H * (0.13 + r() * 0.11), w: 0.24 + r() * 0.08, ph: r() * 6.28 });
+  }
+  trees.sort((a, b) => a.h - b.h);
+}
+function drawTree(t, amb, sway) {
+  const base = buildLand.fg(t.x) + 6, h = t.h, w = h * t.w;
+  const col = state.kind === "snow" ? null : rgb(scale([22, 54, 34], amb * 1.1));
+  const tilt = sway * (0.6 + 0.4 * Math.sin(T * 1.7 + t.ph));
+  ctx.save(); ctx.translate(t.x, base);
+  ctx.fillStyle = rgb(scale([52, 36, 26], amb)); ctx.fillRect(-w * .06, -h * .12, w * .12, h * .12);
+  for (let k = 0; k < 4; k++) {
+    const y0 = -h * (0.12 + k * 0.21), y1 = y0 - h * 0.36, ww = w * (1 - k * 0.2), bend = tilt * h * (0.08 + k * 0.06);
+    ctx.fillStyle = col || rgb(scale([30, 60, 44], amb));
+    ctx.beginPath(); ctx.moveTo(-ww / 2, y0); ctx.quadraticCurveTo(bend * .5, (y0 + y1) / 2, bend, y1); ctx.lineTo(ww / 2, y0); ctx.fill();
+    if (!col) {   // snow on branches
+      ctx.fillStyle = rgb(scale([235, 240, 248], amb), .9);
+      ctx.beginPath(); ctx.moveTo(-ww * .32, y0 - h * .07); ctx.quadraticCurveTo(bend * .4, (y0 + y1) / 2, bend, y1);
+      ctx.lineTo(ww * .32, y0 - h * .07); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------- lightning ---
+function makeBolt() {
+  const pts = [[W * (0.15 + R() * 0.7), 0]];
+  while (pts[pts.length - 1][1] < horizon) {
+    const [x, y] = pts[pts.length - 1];
+    pts.push([x + (R() - 0.5) * 70, y + 20 + R() * 40]);
+  }
+  return pts;
+}
+
+// --------------------------------------------------------------- frame ---
+let T = 0, last = performance.now(), sceneTimer = 0, sun = { alt: 30, az: 180 }, moon = null;
+function sceneTime() {
+  const now = new Date();
+  if (!cfg.time) return now;
+  const d = new Date(now);
+  const p = place || fallbackPlace();
+  // find the moment today with the wanted sun altitude
+  const target = { 1: [2, true], 2: [null], 3: [2, false], 4: [-30] }[cfg.time];
+  let best = d, bestErr = 1e9;
+  for (let m = 0; m < 1440; m += 5) {
+    const t = new Date(d); t.setHours(0, m, 0, 0);
+    const s = sunPos(t, p.lat, p.lon);
+    let err;
+    if (cfg.time === 2) err = -s.alt;
+    else if (cfg.time === 4) err = Math.abs(s.alt + 30);
+    else { err = Math.abs(s.alt - target[0]); const rising = s.az < 180; if (rising !== target[1]) err += 100; }
+    if (err < bestErr) { bestErr = err; best = t; }
+  }
+  return best;
+}
+
+function frame(ms) {
+  const dt = Math.min(0.05, (ms - last) / 1000); last = ms; T += dt;
+  // --- sun, light (recomputed every 2 s) ---
+  sceneTimer -= dt;
+  if (sceneTimer <= 0 || !light.sky) {
+    sceneTimer = 2;
+    const p = place || fallbackPlace();
+    const now = sceneTime();
+    sun = sunPos(now, p.lat, p.lon);
+    const ph = moonPhase(now);
+    const mAlt = Math.asin(Math.cos(sun.ha - ph * 2 * Math.PI) * Math.cos(p.lat * rad)) / rad;
+    moon = { alt: mAlt * 0.8, az: (sun.az - ph * 360 + 720) % 360, phase: ph };
+    let sky = skyAt(sun.alt);
+    const overcast = clamp((state.cloud - 40) / 60, 0, 1) * (state.kind === "clear" ? 0.4 : 1);
+    const gray = sun.alt > -6 ? [118, 128, 140] : [22, 26, 34];
+    const storm = state.kind === "storm" ? 0.45 : state.kind === "rain" ? 0.25 : 0;
+    sky = sky.map(col => scale(mix(col, gray, overcast * 0.75), 1 - storm));
+    const amb = ambientAt(sun.alt) * (1 - overcast * 0.35) * (1 - storm);
+    const warm = sun.alt > -6 && sun.alt < 10 ? [255, 150, 90] : [255, 255, 255];
+    light = { sky, amb, warm };
+    const key = [Math.round(amb * 40), Math.round(sky[2][0] / 8), Math.round(sun.alt), state.kind, W, H].join(",");
+    if (key !== landKey) {
+      landKey = key;
+      land = buildLand(amb, sky[2], warm);
+      buildFront(amb, sky[2], warm);
+      placeTrees();
+      const ct = cloudTints(sun.alt, overcast, storm / 0.45);
+      cloudSprites = Array.from({ length: 6 }, (_, i) => makeCloudSprite(100 + i, ct.top, ct.bottom, ct.alpha));
+    }
+  }
+  const [skyTop, skyMid, skyHor] = light.sky, amb = light.amb;
+
+  // --- wind: real wind + mouse gusts ---
+  const base = (wx.windSpeed || 0) * Math.sin((wx.windDir || 0) * rad) * 0.06;
+  gust *= Math.pow(0.35, dt);
+  wind = clamp(base + gust, -14, 14);
+
+  // --- sky ---
+  const sg = ctx.createLinearGradient(0, 0, 0, horizon);
+  sg.addColorStop(0, rgb(skyTop)); sg.addColorStop(0.6, rgb(skyMid)); sg.addColorStop(1, rgb(skyHor));
+  ctx.fillStyle = sg; ctx.fillRect(0, 0, W, waterTop + 2);
+
+  // stars + moon
+  const night = clamp((-sun.alt - 4) / 10, 0, 1) * (1 - clamp((state.cloud - 50) / 50, 0, 1));
+  if (night > 0) {
+    for (const s of stars) {
+      ctx.fillStyle = `rgba(255,255,255,${night * (0.45 + 0.4 * Math.sin(T * 1.4 + s.p))})`;
+      ctx.fillRect(s.x, s.y, s.s, s.s);
+    }
+  }
+  const center = (place || fallbackPlace()).lat >= 0 ? 180 : 0;
+  const toX = az => W * (0.5 + (((az - center + 540) % 360) - 180) / 220);
+  const toY = alt => horizon - alt / 62 * horizon * 0.95;
+  if (moon && moon.alt > -3 && sun.alt < 4) {
+    const mx = toX(moon.az), my = toY(moon.alt), mr = Math.max(12, H * 0.022);
+    ctx.fillStyle = `rgba(245,243,230,${0.9 * (1 - clamp(sun.alt + 4, 0, 8) / 8)})`;
+    ctx.beginPath(); ctx.arc(mx, my, mr, 0, 6.283); ctx.fill();
+    const ph = moon.phase, off = (ph < 0.5 ? 1 : -1) * mr * 2 * (1 - Math.abs(ph - 0.5) * 2) ;
+    ctx.fillStyle = rgb(skyTop, 0.92);
+    if (Math.abs(ph - 0.5) > 0.03) { ctx.beginPath(); ctx.arc(mx - off, my, mr * 1.02, 0, 6.283); ctx.fill(); }
+  }
+  // sun
+  if (sun.alt > -6) {
+    const sx = toX(sun.az), sy = toY(sun.alt), sr = Math.max(16, H * 0.028);
+    const vis = 1 - clamp((state.cloud - 60) / 40, 0, 1) * 0.85;
+    const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr * 9);
+    glow.addColorStop(0, `rgba(255,${sun.alt < 8 ? 190 : 245},${sun.alt < 8 ? 120 : 210},${0.55 * vis})`);
+    glow.addColorStop(1, "rgba(255,200,140,0)");
+    ctx.fillStyle = glow; ctx.fillRect(sx - sr * 9, sy - sr * 9, sr * 18, sr * 18);
+    ctx.fillStyle = `rgba(255,${sun.alt < 8 ? 210 : 250},${sun.alt < 8 ? 160 : 235},${vis})`;
+    ctx.beginPath(); ctx.arc(sx, sy, sr, 0, 6.283); ctx.fill();
+  }
+
+  // clouds
+  if (state.cloud > 85 || state.kind === "storm") {
+    const deck = ctx.createLinearGradient(0, 0, 0, horizon * 0.8);
+    deck.addColorStop(0, rgb(scale(skyTop, 0.9), 0.75)); deck.addColorStop(1, rgb(skyMid, 0));
+    ctx.fillStyle = deck; ctx.fillRect(0, 0, W, horizon);
+  }
+  for (const cl of clouds) {
+    cl.x += (wind * 6 + 4) * cl.depth * dt;
+    const sp = cloudSprites[cl.sprite % cloudSprites.length];
+    if (!sp) continue;
+    const w = sp.width * cl.s, h = sp.height * cl.s;
+    if (cl.x > W + w * .5) cl.x = -w; if (cl.x < -w * 1.2) cl.x = W + w * .2;
+    ctx.globalAlpha = 0.95; ctx.drawImage(sp, cl.x, cl.y, w, h); ctx.globalAlpha = 1;
+  }
+
+  // lightning
+  if (state.kind === "storm") {
+    nextBolt -= dt;
+    if (nextBolt <= 0) { nextBolt = 5 + R() * 14; flash = 1; bolt = makeBolt(); }
+  }
+  if (flash > 0) {
+    ctx.fillStyle = `rgba(220,225,255,${flash * 0.45})`; ctx.fillRect(0, 0, W, H);
+    if (bolt && flash > 0.55) {
+      ctx.strokeStyle = `rgba(255,255,255,${flash})`; ctx.lineWidth = 2.2; ctx.beginPath();
+      bolt.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+    }
+    flash -= dt * (flash > 0.6 ? 2.5 : 1.6);
+  }
+
+  // landscape
+  if (land) ctx.drawImage(land, 0, 0, W, H);
+
+  // lake: reflected sky + mountains, ripples
+  const lg = ctx.createLinearGradient(0, waterTop, 0, waterBot);
+  lg.addColorStop(0, rgb(scale(skyHor, 0.8))); lg.addColorStop(1, rgb(scale(skyTop, 0.55)));
+  ctx.fillStyle = lg; ctx.fillRect(0, waterTop, W, waterBot - waterTop + 2);
+  if (land) {
+    ctx.save(); ctx.beginPath(); ctx.rect(0, waterTop, W, waterBot - waterTop); ctx.clip();
+    ctx.globalAlpha = 0.35; ctx.translate(0, waterTop * 2 + 4); ctx.scale(1, -1);
+    ctx.drawImage(land, 0, (horizon - H * .25) * dpr, W * dpr, (waterTop - horizon + H * .25) * dpr,
+                  0, horizon - H * .25, W, waterTop - horizon + H * .25);
+    ctx.restore();
+  }
+  if (sun.alt > -2) {    // sun glitter path
+    const sx = toX(sun.az);
+    for (let i = 0; i < 26; i++) {
+      const y = waterTop + (waterBot - waterTop) * (i / 26), w = 6 + i * 2.2 + Math.sin(T * 3 + i) * 4;
+      ctx.fillStyle = `rgba(255,${sun.alt < 8 ? 200 : 245},${sun.alt < 8 ? 140 : 220},${0.12 * (1 - state.cloud / 120)})`;
+      ctx.fillRect(sx - w / 2 + Math.sin(T * 2 + i * 1.7) * 6, y, w, 1.5);
+    }
+  }
+  ctx.strokeStyle = `rgba(255,255,255,${0.05 + Math.abs(wind) * 0.004})`; ctx.lineWidth = 1;
+  for (let i = 0; i < 18; i++) {
+    const y = waterTop + 6 + i * (waterBot - waterTop) / 18, x0 = ((T * (12 + wind * 8) * (1 + i * .1)) % W + W) % W;
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + 40 + i * 5, y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo((x0 + W / 2) % W, y + 3); ctx.lineTo((x0 + W / 2) % W + 30, y + 3); ctx.stroke();
+  }
+
+  if (buildLand.front) ctx.drawImage(buildLand.front, 0, 0, W, H);
+
+  // cabin window glows when it's dark-ish
+  const cab = buildLand.cabin;
+  if (cab && amb < 0.6) {
+    const a = clamp((0.6 - amb) / 0.4, 0, 1) * (0.85 + 0.15 * Math.sin(T * 7) * Math.sin(T * 3.1));
+    ctx.fillStyle = `rgba(255,190,90,${a})`;
+    ctx.fillRect(cab.x - cab.w * .28, cab.y - cab.h * .62, cab.w * .2, cab.h * .3);
+    ctx.fillRect(cab.x + cab.w * .08, cab.y - cab.h * .62, cab.w * .2, cab.h * .3);
+    const gl = ctx.createRadialGradient(cab.x, cab.y - cab.h * .5, 0, cab.x, cab.y - cab.h * .5, cab.w * 1.6);
+    gl.addColorStop(0, `rgba(255,170,80,${a * 0.25})`); gl.addColorStop(1, "rgba(255,170,80,0)");
+    ctx.fillStyle = gl; ctx.fillRect(cab.x - cab.w * 2, cab.y - cab.h * 2.2, cab.w * 4, cab.h * 3);
+  }
+
+  // trees sway with the wind
+  const sway = clamp(wind * 0.045, -0.6, 0.6);
+  for (const t of trees) drawTree(t, amb, sway);
+
+  // fog banks
+  if (state.kind === "fog" || state.kind === "drizzle") {
+    if (state.kind === "fog") { ctx.fillStyle = rgb(scale([190, 196, 204], clamp(amb + 0.1, 0.2, 1)), 0.35); ctx.fillRect(0, 0, W, H); }
+    for (let i = 0; i < 4; i++) {
+      const y = horizon - H * 0.06 + i * H * 0.07, x = ((T * (8 + wind * 6) + i * 300) % (W * 2)) - W * .5;
+      const fg = ctx.createLinearGradient(0, y - 60, 0, y + 60);
+      const fc = scale([200, 205, 212], clamp(amb + 0.1, 0.2, 1));
+      fg.addColorStop(0, rgb(fc, 0)); fg.addColorStop(0.5, rgb(fc, state.kind === "fog" ? 0.6 : 0.2)); fg.addColorStop(1, rgb(fc, 0));
+      ctx.fillStyle = fg; ctx.fillRect(x - W, y - 60, W * 3, 120);
+    }
+  }
+
+  // rain / drizzle
+  if (drops.length) {
+    const thin = state.kind === "drizzle";
+    ctx.strokeStyle = `rgba(${state.kind === "storm" ? "200,210,230" : "190,205,225"},${thin ? 0.32 : 0.45})`;
+    ctx.lineWidth = thin ? 0.8 : 1.15;
+    ctx.beginPath();
+    const vx = wind * 34, vyBase = thin ? 520 : 1050;
+    for (const d of drops) {
+      const vy = vyBase * d.v;
+      d.x += vx * dt * (0.6 + d.z * .6); d.y += vy * dt;
+      const len = d.l * (thin ? .6 : 1) * (0.6 + d.z * .7);
+      const k = len / Math.hypot(vx, vy);
+      ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - vx * k, d.y - vy * k);
+      const floor = d.z > 0.5 ? H - (1 - d.z) * H * 0.3 : waterTop + (waterBot - waterTop) * d.z * 2;
+      if (d.y > floor) {
+        if (!thin && splashes.length < 160 && R() < 0.5) splashes.push({ x: d.x, y: floor, t: 0, w: d.y < waterBot });
+        Object.assign(d, newDrop(false));
+      }
+      if (d.x > W + 220) d.x -= W + 400; else if (d.x < -220) d.x += W + 400;
+    }
+    ctx.stroke();
+    for (let i = splashes.length - 1; i >= 0; i--) {
+      const s = splashes[i]; s.t += dt * 3.5;
+      if (s.t > 1) { splashes.splice(i, 1); continue; }
+      ctx.strokeStyle = `rgba(210,225,240,${0.5 * (1 - s.t)})`;
+      ctx.beginPath(); ctx.ellipse(s.x, s.y, 1 + s.t * (s.w ? 7 : 4), 0.5 + s.t * (s.w ? 2 : 2.5), 0, 0, 6.283); ctx.stroke();
+    }
+  }
+
+  // snow
+  if (flakes.length) {
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    for (const f of flakes) {
+      f.p += dt * 1.5;
+      f.x += (wind * 28 + Math.sin(f.p) * 14) * dt * (0.5 + f.r / 3);
+      f.y += (30 + f.r * 22) * f.v * dt;
+      if (f.y > H + 5) Object.assign(f, newFlake(false));
+      if (f.x > W + 160) f.x -= W + 300; else if (f.x < -160) f.x += W + 300;
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
+    }
+  }
+
+  // blowing leaves / petals when there's no rain or snow and the wind is up
+  if (!drops.length && !flakes.length && Math.abs(wind) > 1.2) {
+    for (const l of leaves) {
+      l.life += dt;
+      l.x += wind * (22 + l.s * 6) * dt; l.vy = Math.sin(T * 3 + l.a) * 22; l.y += l.vy * dt; l.a += dt * (2 + l.s);
+      if (l.x > W + 30 || l.x < -30) Object.assign(l, newLeaf(false));
+      ctx.save(); ctx.translate(l.x, l.y); ctx.rotate(l.a);
+      ctx.fillStyle = amb > 0.5 ? (sun.alt > 15 ? "rgba(214,120,48,.85)" : "rgba(235,170,80,.85)") : "rgba(140,110,80,.7)";
+      ctx.beginPath(); ctx.ellipse(0, 0, l.s * 1.6, l.s * .7, 0, 0, 6.283); ctx.fill(); ctx.restore();
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------- mouse wind ---
+let lastX = null, lastMoveT = 0;
+addEventListener("mousemove", e => {
+  const now = performance.now();
+  if (lastX !== null && now - lastMoveT < 200) {
+    const dx = e.clientX - lastX, dtm = Math.max(8, now - lastMoveT);
+    gust = clamp(gust + (dx / dtm) * 1.6 * cfg.wind, -14, 14);
+  }
+  lastX = e.clientX; lastMoveT = now;
+});
+addEventListener("mousedown", () => { if (state.kind === "storm") { flash = 1; bolt = makeBolt(); } else gust *= 1.5; });
+
+// ----------------------------------------------- LiveDesk / Lively API ---
+function livelyPropertyListener(name, val) {
+  if (name === "location") { cfg.location = String(val || "auto"); refreshWeather(); }
+  else if (name === "units") { cfg.units = +val; updateInfo(); }
+  else if (name === "showInfo") { cfg.showInfo = !!val; updateInfo(); }
+  else if (name === "weather") { cfg.weather = +val; applyWeather(); sceneTimer = 0; landKey = ""; }
+  else if (name === "time") { cfg.time = +val; sceneTimer = 0; }
+  else if (name === "wind") { cfg.wind = +val; }
+  else if (name === "refresh") { refreshWeather(); }
+}
+function livelyWallpaperPlaybackChanged(data) {
+  try { if (!JSON.parse(data).IsPaused) refreshWeather(); } catch (e) {}
+}
+
+addEventListener("resize", resize);
+resize();
+refreshWeather();
+setInterval(refreshWeather, 15 * 60 * 1000);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

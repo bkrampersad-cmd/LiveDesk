@@ -1,0 +1,10 @@
+{
+  "id": "",
+  "type": "web",
+  "thumbnail": "thumbnail.png",
+  "author": "LiveDesk",
+  "lively_properties": true,
+  "title": "Aquarium",
+  "description": "Interactive: a sunlit reef tank. Fish swim in schools and dart away from your cursor; click to sprinkle food and watch them come and eat it.",
+  "source": "index.html"
+}

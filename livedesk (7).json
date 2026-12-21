@@ -1,0 +1,11 @@
+{
+  "id": "",
+  "type": "web",
+  "thumbnail": "thumbnail.png",
+  "author": "LiveDesk",
+  "lively_properties": true,
+  "title": "Code Rain",
+  "description": "Interactive: falling code. The mouse is a lens that slows and lights up the streams; click to send a shockwave.",
+  "source": "index.html",
+  "rev": 2
+}

@@ -1,0 +1,23 @@
+{
+  "count": {
+    "type": "slider",
+    "text": "Fireflies",
+    "min": 20,
+    "max": 400,
+    "step": 10,
+    "value": 140
+  },
+  "color": {
+    "type": "color",
+    "text": "Glow color",
+    "value": "#d8ff6a"
+  },
+  "attract": {
+    "type": "slider",
+    "text": "Lantern pull",
+    "min": 0,
+    "max": 3,
+    "step": 0.1,
+    "value": 1
+  }
+}

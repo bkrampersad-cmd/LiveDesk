@@ -1,0 +1,11 @@
+{
+  "id": "",
+  "type": "web",
+  "thumbnail": "thumbnail.png",
+  "author": "LiveDesk",
+  "lively_properties": true,
+  "title": "Lava Lamp",
+  "description": "Interactive: warm wax blobs rise, merge and sink. Your cursor is a heat lamp that warms and lifts the blobs; click to drop in a new one.",
+  "source": "index.html",
+  "rev": 2
+}

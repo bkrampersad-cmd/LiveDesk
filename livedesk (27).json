@@ -1,0 +1,10 @@
+{
+  "id": "",
+  "type": "web",
+  "thumbnail": "thumbnail.png",
+  "author": "LiveDesk",
+  "lively_properties": true,
+  "title": "Live Sky",
+  "description": "Live: the sky follows the real sun for your location (sunrise, sunset, stars, moon) and shows your actual weather - rain, snow, fog, storms. Move the mouse to blow the wind.",
+  "source": "index.html"
+}

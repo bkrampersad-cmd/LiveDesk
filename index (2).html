@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aurora Clock</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050814; font-family: "Segoe UI", system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  #clock { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); text-align: center;
+           color: rgba(255,255,255,.92); text-shadow: 0 4px 30px rgba(0,0,0,.45); pointer-events: none;
+           transition: opacity .6s; }
+  #time { font-size: 13vmin; font-weight: 200; letter-spacing: .02em; line-height: 1; }
+  #date { font-size: 2.6vmin; font-weight: 400; letter-spacing: .3em; text-transform: uppercase; opacity: .75; margin-top: 1.4vmin; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="clock"><div id="time"></div><div id="date"></div></div>
+<script>
+// Aurora Clock - a LiveDesk sample live wallpaper. Slow-moving aurora curtains
+// with a clock; the light gently follows your mouse across the desktop.
+const cfg = { hue: 150, showClock: true, h24: false, stars: true };
+const c = document.getElementById("c"), ctx = c.getContext("2d");
+let W, H, dpr, stars = [];
+const glow = { x: .5, y: .3, tx: .5, ty: .3 };
+
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  c.width = W * dpr; c.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  stars = Array.from({ length: Math.round(W * H / 5000) }, () =>
+    ({ x: Math.random() * W, y: Math.random() * H * .75, r: Math.random() * 1.2 + .2, p: Math.random() * 6.28 }));
+}
+addEventListener("resize", resize);
+addEventListener("mousemove", e => { glow.tx = e.clientX / W; glow.ty = e.clientY / H; });
+
+function curtain(t, i, hue) {
+  const base = H * (0.28 + i * 0.09);
+  const amp = H * (0.06 + i * 0.015);
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 12) {
+    const u = x / W;
+    const y = base + Math.sin(u * 6.0 + t * (0.25 + i * .07) + i) * amp
+                   + Math.sin(u * 13.0 - t * (0.4 + i * .05)) * amp * .35
+                   - Math.exp(-((u - glow.x) ** 2) / .02) * H * .05;
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(W, H); ctx.closePath();
+  const g = ctx.createLinearGradient(0, base - amp * 2, 0, base + H * .45);
+  const h = hue + i * 28;
+  g.addColorStop(0, `hsla(${h},90%,65%,0)`);
+  g.addColorStop(.12, `hsla(${h},90%,62%,${.30 - i * .04})`);
+  g.addColorStop(.5, `hsla(${h + 30},80%,45%,${.10 - i * .015})`);
+  g.addColorStop(1, "hsla(230,60%,6%,0)");
+  ctx.fillStyle = g; ctx.fill();
+}
+
+function draw(ms) {
+  const t = ms / 1000;
+  glow.x += (glow.tx - glow.x) * .03; glow.y += (glow.ty - glow.y) * .03;
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#03040c"); bg.addColorStop(.6, "#081028"); bg.addColorStop(1, "#0b1530");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  if (cfg.stars) {
+    for (const s of stars) {
+      ctx.fillStyle = `rgba(255,255,255,${.35 + .35 * Math.sin(t * 1.3 + s.p)})`;
+      ctx.fillRect(s.x, s.y, s.r, s.r);
+    }
+  }
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < 4; i++) curtain(t, i, cfg.hue);
+  const rg = ctx.createRadialGradient(glow.x * W, glow.y * H, 0, glow.x * W, glow.y * H, Math.max(W, H) * .35);
+  rg.addColorStop(0, `hsla(${cfg.hue + 20},90%,60%,.10)`); rg.addColorStop(1, "hsla(0,0%,0%,0)");
+  ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = "source-over";
+  // horizon
+  const hz = ctx.createLinearGradient(0, H * .82, 0, H);
+  hz.addColorStop(0, "rgba(2,3,8,0)"); hz.addColorStop(1, "rgba(2,3,8,.95)");
+  ctx.fillStyle = hz; ctx.fillRect(0, H * .82, W, H * .18);
+  requestAnimationFrame(draw);
+}
+
+function tick() {
+  const d = new Date();
+  let h = d.getHours(); const m = String(d.getMinutes()).padStart(2, "0");
+  if (!cfg.h24) h = h % 12 || 12;
+  document.getElementById("time").textContent = `${cfg.h24 ? String(h).padStart(2, "0") : h}:${m}`;
+  document.getElementById("date").textContent =
+    d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+}
+
+function livelyPropertyListener(name, val) {
+  if (name === "hue") cfg.hue = +val;
+  else if (name === "showClock") document.getElementById("clock").style.opacity = val ? 1 : 0;
+  else if (name === "h24") { cfg.h24 = !!val; tick(); }
+  else if (name === "stars") cfg.stars = !!val;
+}
+
+resize(); tick(); setInterval(tick, 1000); requestAnimationFrame(draw);
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "fish": {
+    "type": "slider",
+    "text": "Fish",
+    "min": 4,
+    "max": 40,
+    "step": 1,
+    "value": 16
+  },
+  "food": {
+    "type": "checkbox",
+    "text": "Click drops food",
+    "value": true
+  },
+  "rays": {
+    "type": "checkbox",
+    "text": "Light rays",
+    "value": true
+  },
+  "bubbles": {
+    "type": "checkbox",
+    "text": "Bubbles",
+    "value": true
+  }
+}

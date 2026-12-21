@@ -1,0 +1,11 @@
+{
+  "id": "",
+  "type": "web",
+  "thumbnail": "thumbnail.png",
+  "author": "LiveDesk",
+  "lively_properties": true,
+  "title": "Firefly Meadow",
+  "description": "Interactive: a meadow at dusk. Fireflies drift and blink and gather around your cursor like a lantern; click to scatter them.",
+  "source": "index.html",
+  "rev": 2
+}
