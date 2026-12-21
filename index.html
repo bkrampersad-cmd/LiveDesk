@@ -1,219 +1,609 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Aquarium</title>
-<style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #03263a; }
-  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-</style>
-</head>
-<body>
-<canvas id="c"></canvas>
-<script>
-/* Aquarium - a LiveDesk interactive wallpaper.
-   Fish wander the tank and dart away from your cursor. Click to drop food:
-   it sinks, and the nearest fish race over to eat it. */
+  <head>
+    <title>Isometric Room</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0" />
+    <link rel="stylesheet" href="styles/style.css" />
+  </head>
 
-const cfg = { fish: 16, food: true, rays: true, bubbles: true };
-const c = document.getElementById("c"), ctx = c.getContext("2d");
-let W, H, dpr, fish = [], food = [], bubbles = [], weeds = [], rocks = [];
-const mouse = { x: -1e4, y: -1e4, t: 0 };
-const rand = (a, b) => a + Math.random() * (b - a);
-const SPECIES = [
-  { body: "#ff8a3d", fin: "#ffd0a0", stripe: "#ffffff", len: 46, speed: 60 },   // clownfish-ish
-  { body: "#3db8ff", fin: "#bfe8ff", stripe: "#1f5fbf", len: 40, speed: 70 },   // blue tang-ish
-  { body: "#ffd23d", fin: "#fff1a8", stripe: null, len: 34, speed: 80 },        // yellow tang-ish
-  { body: "#c86bff", fin: "#ecc8ff", stripe: null, len: 28, speed: 90 },        // small purple
-  { body: "#e8f2f7", fin: "#ffffff", stripe: "#6a7c8a", len: 64, speed: 45 },   // angelfish-ish
-  { body: "#ff5a6e", fin: "#ffc0c8", stripe: null, len: 24, speed: 95 }         // tetra-ish
-];
-
-function resize() {
-  dpr = Math.min(2, devicePixelRatio || 1);
-  W = innerWidth; H = innerHeight;
-  c.width = W * dpr; c.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  weeds = Array.from({ length: Math.round(W / 70) }, (_, i) => ({ x: (i + Math.random() * 0.8) * 70, h: rand(H * 0.12, H * 0.36),
-    seg: 10, ph: Math.random() * 6.28, hue: rand(95, 150), w: rand(5, 9) }));
-  rocks = Array.from({ length: Math.round(W / 220) }, () => ({ x: rand(0, W), r: rand(30, 80), shade: rand(0.7, 1) }));
-  spawnFish(cfg.fish);
-}
-function spawnFish(n) {
-  while (fish.length < n) {
-    const s = SPECIES[(Math.random() * SPECIES.length) | 0];
-    const scale = rand(0.8, 1.25);
-    fish.push({ x: rand(0, W), y: rand(H * 0.12, H * 0.8), vx: rand(-1, 1) * s.speed, vy: rand(-10, 10),
-      s, scale, ph: Math.random() * 6.28, goal: null, nextGoal: 0, panic: 0 });
-  }
-  fish.length = n;
-}
-
-let T = 0, last = performance.now();
-function frame(ms) {
-  const dt = Math.min(0.05, (ms - last) / 1000); last = ms; T += dt;
-  const floor = H * 0.9;
-
-  // water
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, "#0b6e91"); g.addColorStop(0.45, "#05405e"); g.addColorStop(1, "#021a2a");
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  // light rays
-  if (cfg.rays) {
-    ctx.save(); ctx.globalCompositeOperation = "lighter";
-    for (let i = 0; i < 7; i++) {
-      const x = W * (i / 6) + Math.sin(T * 0.25 + i * 1.7) * W * 0.05, w = W * 0.05 + Math.sin(T * 0.4 + i) * W * 0.02;
-      const rg = ctx.createLinearGradient(0, 0, 0, H * 0.85);
-      rg.addColorStop(0, `rgba(170,230,255,${0.10 + 0.04 * Math.sin(T + i)})`); rg.addColorStop(1, "rgba(170,230,255,0)");
-      ctx.fillStyle = rg; ctx.beginPath();
-      ctx.moveTo(x - w * 0.3, 0); ctx.lineTo(x + w * 0.3, 0); ctx.lineTo(x + w * 1.6 + W * 0.05, H * 0.85); ctx.lineTo(x - w * 0.4 + W * 0.05, H * 0.85);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-  // caustic shimmer near the surface
-  ctx.fillStyle = "rgba(255,255,255,0.05)";
-  for (let i = 0; i < 40; i++) {
-    const x = ((i * 97.3 + T * 18) % (W + 60)) - 30, y = 10 + Math.sin(i * 3.1 + T) * 8 + (i % 4) * 9;
-    ctx.beginPath(); ctx.ellipse(x, y, 26, 3, 0, 0, 6.283); ctx.fill();
-  }
-
-  // sand + rocks
-  const sg = ctx.createLinearGradient(0, floor - 20, 0, H);
-  sg.addColorStop(0, "#c7b07a"); sg.addColorStop(1, "#8a7449");
-  ctx.fillStyle = sg; ctx.beginPath(); ctx.moveTo(0, H);
-  for (let x = 0; x <= W; x += 20) ctx.lineTo(x, floor + Math.sin(x * 0.01) * 8 + Math.sin(x * 0.033) * 4);
-  ctx.lineTo(W, H); ctx.fill();
-  for (const r of rocks) {
-    const rg = ctx.createRadialGradient(r.x - r.r * 0.3, floor - r.r * 0.5, r.r * 0.1, r.x, floor, r.r * 1.1);
-    rg.addColorStop(0, `rgba(${110 * r.shade},${120 * r.shade},${120 * r.shade},1)`); rg.addColorStop(1, `rgba(${40 * r.shade},${50 * r.shade},${55 * r.shade},1)`);
-    ctx.fillStyle = rg; ctx.beginPath(); ctx.ellipse(r.x, floor + 6, r.r, r.r * 0.55, 0, Math.PI, 0); ctx.fill();
-  }
-  // seaweed
-  for (const w of weeds) {
-    ctx.strokeStyle = `hsl(${w.hue},55%,32%)`; ctx.lineWidth = w.w; ctx.lineCap = "round";
-    ctx.beginPath(); ctx.moveTo(w.x, floor + 8);
-    let px = w.x, py = floor + 8;
-    for (let k = 1; k <= w.seg; k++) {
-      const f = k / w.seg;
-      // weeds lean away from a nearby mouse
-      const dx = w.x - mouse.x, push = Math.abs(dx) < 120 && mouse.y > floor - w.h ? Math.sign(dx) * (1 - Math.abs(dx) / 120) * 30 : 0;
-      px = w.x + Math.sin(T * 1.1 + w.ph + f * 2.2) * 14 * f + push * f;
-      py = floor + 8 - w.h * f;
-      ctx.lineTo(px, py);
-    }
-    ctx.stroke();
-  }
-
-  // food
-  for (let i = food.length - 1; i >= 0; i--) {
-    const f = food[i];
-    f.vy = Math.min(f.vy + 40 * dt, 38); f.y += f.vy * dt; f.x += Math.sin(T * 3 + f.ph) * 8 * dt;
-    if (f.y > floor) { f.y = floor; f.life -= dt; }
-    if (f.life <= 0) { food.splice(i, 1); continue; }
-    ctx.fillStyle = "#c8873a"; ctx.beginPath(); ctx.arc(f.x, f.y, 2.6, 0, 6.283); ctx.fill();
-  }
-
-  // fish
-  for (const f of fish) {
-    const s = f.s, L = s.len * f.scale;
-    // goals: food > flee > wander
-    let tx = null, ty = null, sp = s.speed;
-    if (food.length) {
-      let best = null, bd = 1e9;
-      for (const p of food) { const d = Math.hypot(p.x - f.x, p.y - f.y); if (d < bd) { bd = d; best = p; } }
-      if (best && bd < W * 0.6) {
-        tx = best.x; ty = best.y; sp = s.speed * 2.2;
-        if (bd < L * 0.5) { food.splice(food.indexOf(best), 1); f.ph += 2; }
+  <body>
+    <div id="loader"></div>
+    <div id="container"></div>
+    <!-- Import maps polyfill -->
+    <!-- Remove this when import maps will be widely supported -->
+    <script async src="/js/es-module-shims.js"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/js/threejs/three.module.js",
+          "three/addons/": "/js/threejs/jsm/"
+        }
       }
-    }
-    const md = Math.hypot(f.x - mouse.x, f.y - mouse.y);
-    if (md < 150 && performance.now() - mouse.t < 1500) f.panic = 1;
-    if (f.panic > 0) {
-      const a = Math.atan2(f.y - mouse.y, f.x - mouse.x);
-      tx = f.x + Math.cos(a) * 300; ty = f.y + Math.sin(a) * 300; sp = s.speed * 3.2 * f.panic;
-      f.panic -= dt * 0.8;
-    }
-    if (tx === null) {
-      if (!f.goal || T > f.nextGoal || Math.hypot(f.goal[0] - f.x, f.goal[1] - f.y) < 30) {
-        f.goal = [rand(L, W - L), rand(H * 0.1, floor - 40)]; f.nextGoal = T + rand(4, 10);
+    </script>
+    <script type="text/javascript">
+      //Global variables
+      var fps = 24;
+      var camera,
+        musicLight,
+        soundbarMaterial,
+        musicLightIntensity = 50 / 1,
+        cameraContainer,
+        isSignalNotFound,
+        isDebugging = false;
+
+      //Using two separate canvas to simplify code
+      let canvasArtist = document.createElement("canvas");
+      let canvasClock = document.createElement("canvas");
+      let canvasPhoto = document.createElement("canvas");
+      canvasArtist.width = 640;
+      canvasArtist.height = 360;
+      canvasPhoto.width = 360;
+      canvasPhoto.height = 640;
+      canvasClock.width = canvasClock.height = 300;
+    </script>
+    <script type="module">
+      import * as THREE from "three";
+
+      import Stats from "three/addons/libs/stats.module.js";
+
+      import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+      import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+      import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+
+      // import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+
+      import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+      import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+      import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+      import { FilmPass } from "three/addons/postprocessing/FilmPass.js";
+
+      //let musicLight;
+      let scene, renderer, composer, orbitalControl;
+      let canvasTextureArtist, canvasTextureClock, canvasTexturePhoto;
+      //let stats;
+
+      // isSignalNotFound video using threejs texture
+      let htmlVideoScreenObject;
+      let htmlVideo = document.createElement("video");
+      htmlVideo.src = `textures/no_signal.webm`;
+      htmlVideo.muted = true;
+      htmlVideo.loop = true;
+      htmlVideo.play();
+
+      //orthographic camera params
+      const frustumSize = 20,
+        resizeWidth = false;
+
+      function init() {
+        const container = document.getElementById("container");
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        //renderer.setClearColor(0x000000, 0.0);
+
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        //renderer.toneMappingExposure = 0.8;
+        container.appendChild(renderer.domElement);
+
+        composer = new EffectComposer(renderer);
+        window.addEventListener("resize", onWindowResize);
+
+        //stats = new Stats();
+        //container.appendChild(stats.dom);
+
+        //camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.25, 1000);
+        if (resizeWidth) {
+          let aspect = window.innerHeight / window.innerWidth;
+          camera = new THREE.OrthographicCamera(
+            frustumSize / -2,
+            frustumSize / 2,
+            (frustumSize * aspect) / 2,
+            (frustumSize * aspect) / -2,
+            0.25,
+            1000
+          );
+        } else {
+          let aspect = window.innerWidth / window.innerHeight;
+          camera = new THREE.OrthographicCamera(
+            (-aspect * frustumSize) / 2,
+            (aspect * frustumSize) / 2,
+            frustumSize / 2,
+            -frustumSize / 2,
+            0.25,
+            1000
+          );
+        }
+        camera.zoom = 1.25;
+        camera.updateProjectionMatrix();
+        cameraContainer = new THREE.Object3D();
+        cameraContainer.add(camera);
+        cameraContainer.rotation.x = (Math.PI / 180) * -30;
+        cameraContainer.rotation.y = (Math.PI / 180) * 30;
+
+        orbitalControl = new OrbitControls(camera, container);
+        orbitalControl.enableDamping = true;
+        orbitalControl.minDistance = 18;
+        orbitalControl.maxDistance = 50;
+        //orbitalControl.minAzimuthAngle = Math.PI * -0.5;
+        //orbitalControl.maxAzimuthAngle = Math.PI * 0.5;
+        orbitalControl.target.set(0, 0, -0.1);
+        orbitalControl.enabled = isDebugging;
+        //orbitalControl.autoRotate = false;
+        orbitalControl.update();
+
+        //Lighting and environment
+        scene = new THREE.Scene();
+        //RectAreaLightUniformsLib.init();
+        //scene.background = new THREE.Color(0x000000);
+        //scene.background = new THREE.TextureLoader().load( "textures/background.png" );
+        //scene.environment = new RGBELoader().load("textures/industrial_sunset_puresky_1k.hdr");
+        //scene.environment.mapping = THREE.EquirectangularReflectionMapping;
+
+        //Lighting is baked in blender, environment map not needed
+        const ambientLight = new THREE.AmbientLight( 0xffffff, 1 );
+        scene.add( ambientLight );
+
+        // const spotLightRoom = new THREE.SpotLight(0xffffff, 1);
+        // spotLightRoom.position.set(-10, 75, 0);
+        // scene.add(spotLightRoom);
+
+        // const directionalLight = new THREE.DirectionalLight(0x404040, 0.75);
+        // directionalLight.position.set(0, 5, 5);
+        // directionalLight.castShadow = false;
+        // scene.add(directionalLight);
+        // const helper = new THREE.DirectionalLightHelper( directionalLight, 5 );
+        // scene.add( helper );
+
+        musicLight = new THREE.PointLight(0x2d2d2d, musicLightIntensity, 5);
+        musicLight.position.set(0, 1.25, -3.75);
+        scene.add(musicLight);
+
+        let roomLight = new THREE.PointLight(0xcecca7, 4, 8);
+        roomLight.position.set(-3.5, 2, 1.5);
+        scene.add(roomLight);
+        //const pointLightHelper = new THREE.PointLightHelper(roomLight, 1);
+        //scene.add(pointLightHelper);
+
+        //TODO: Bake ground shadow in blender
+        const shadowLight = new THREE.SpotLight(0xffffff, 0.1);
+        shadowLight.position.set(0, 75, 0);
+        shadowLight.castShadow = true;
+        scene.add(shadowLight);
+        //const spotLightHelper = new THREE.SpotLightHelper(shadowLight);
+        //scene.add(spotLightHelper);
+
+        //Photo frame light
+        // const spotLight = new THREE.SpotLight(0xffffff, 4, 10, (Math.PI / 180) * 15, 0, 4);
+        // spotLight.position.set(-4, 3.4, -0.75);
+        // const targetObject = new THREE.Object3D();
+        // scene.add(targetObject);
+        // targetObject.position.set(-4, 0, -0.75);
+        // spotLight.target = targetObject;
+        // scene.add(spotLight);
+        //const spotLightHelper = new THREE.SpotLightHelper(spotLight);
+        //scene.add(spotLightHelper);
+
+        //Preloading material
+        soundbarMaterial = new THREE.MeshStandardMaterial();
+        soundbarMaterial.color = new THREE.Color(0x2d2d2d);
+
+        //Load model
+        const loader = new GLTFLoader();
+        loader.load("models/Room.glb", function (gltf) {
+          const planeGeometry = new THREE.PlaneGeometry(25, 25);
+          const bottomPlane = new THREE.Mesh(
+            planeGeometry,
+            new THREE.ShadowMaterial({
+              // color: new THREE.Color(0x000000),
+            })
+          );
+          bottomPlane.receiveShadow = true;
+          bottomPlane.position.set(0, -2.5, 0);
+          bottomPlane.rotation.x = (Math.PI / 180) * -90;
+          scene.add(bottomPlane);
+
+          gltf.scene.position.set(0, -2.5, 0);
+
+          gltf.scene.traverse(function (child) {
+            //if (child.isMesh) child.castShadow = true;
+            console.log(child);
+          });
+          gltf.scene.getObjectByName("Room").castShadow = true;
+
+          canvasTextureArtist = new THREE.CanvasTexture(canvasArtist);
+          canvasTextureArtist.encoding = THREE.sRGBEncoding;
+          canvasTextureArtist.flipY = false;
+          const canvasMaterialArtist = new THREE.MeshBasicMaterial({ map: canvasTextureArtist, transparent: false });
+
+          canvasTexturePhoto = new THREE.CanvasTexture(canvasPhoto);
+          canvasTexturePhoto.encoding = THREE.sRGBEncoding;
+          canvasTexturePhoto.flipY = false;
+          canvasTexturePhoto.wrapS = THREE.RepeatWrapping;
+          canvasTexturePhoto.wrapT = THREE.RepeatWrapping;
+          canvasTexturePhoto.rotation = (Math.PI / 180) * -90;
+
+          const canvasMaterialPhoto = new THREE.MeshBasicMaterial({ map: canvasTexturePhoto, transparent: false });
+          canvasMaterialPhoto.map.offset.set(-0.003, 0); //hide repeat artifact
+
+          canvasTextureClock = new THREE.CanvasTexture(canvasClock);
+          canvasTextureClock.flipY = false;
+          canvasTextureClock.anisotropy = 4;
+          const canvasMaterialClock = new THREE.MeshBasicMaterial({ map: canvasTextureClock, transparent: false });
+
+          //Model objects
+          let screenArtist = gltf.scene.getObjectByName("TV_SCREEN");
+          let screenClock = gltf.scene.getObjectByName("CLOCK_SCREEN");
+          let screenPhoto = gltf.scene.getObjectByName("PICTURE_FRAME");
+
+          //Model adjustments
+          //Baked texture is MeshBasic otherwise (no real-time lighting.)
+          meshBasicToStandardMesh(gltf.scene.getObjectByName("Room"));
+          meshBasicToStandardMesh(gltf.scene.getObjectByName("Tv_Cabinet"));
+          meshBasicToStandardMesh(gltf.scene.getObjectByName("Sofa"));
+          meshBasicToStandardMesh(gltf.scene.getObjectByName("Cube003")); //table2
+          meshBasicToStandardMesh(gltf.scene.getObjectByName("Book4009")); //books
+          meshBasicToStandardMesh(gltf.scene.getObjectByName("Cube001")); //dvd
+          meshBasicToStandardMesh(gltf.scene.getObjectByName("1001")); //guitar
+          meshBasicToStandardMesh(gltf.scene.getObjectByName("1")); //plant
+          gltf.scene.getObjectByName("Wall_Frame").material.color =  new THREE.Color(0x080808);
+          gltf.scene.getObjectByName("SOUNDBAR_LED").material = soundbarMaterial;
+          gltf.scene.getObjectByName("Cube001").material.map.offset.set(-0.03, 0)
+
+          //no signal video
+          let videoTexture = new THREE.VideoTexture(htmlVideo);
+          videoTexture.format = THREE.RGBAFormat;
+          videoTexture.minFilter = THREE.NearestFilter;
+          videoTexture.maxFilter = THREE.NearestFilter;
+          videoTexture.generateMipmaps = false;
+          videoTexture.flipY = false;
+          var videoMaterial = new THREE.MeshBasicMaterial({ map: videoTexture, transparent: false });
+
+          htmlVideoScreenObject = screenArtist.clone(false);
+          screenArtist.getWorldPosition(htmlVideoScreenObject.position);
+          screenArtist.getWorldQuaternion(htmlVideoScreenObject.quaternion);
+          htmlVideoScreenObject.position.set(
+            htmlVideoScreenObject.position.x,
+            htmlVideoScreenObject.position.y,
+            htmlVideoScreenObject.position.z + 0.002
+          );
+
+          screenArtist.material = canvasMaterialArtist;
+          screenClock.material = canvasMaterialClock;
+          screenPhoto.material = canvasMaterialPhoto;
+          htmlVideoScreenObject.material = videoMaterial;
+          scene.add(gltf.scene);
+          scene.add(htmlVideoScreenObject);
+
+          showScene();
+        });
+
+        //post processing
+        const renderPass = new RenderPass(scene, camera);
+        composer.addPass(renderPass);
       }
-      [tx, ty] = f.goal;
-    }
-    const a = Math.atan2(ty - f.y, tx - f.x);
-    f.vx += (Math.cos(a) * sp - f.vx) * Math.min(1, dt * 1.8);
-    f.vy += (Math.sin(a) * sp * 0.6 - f.vy) * Math.min(1, dt * 1.8);
-    f.x += f.vx * dt; f.y += f.vy * dt;
-    f.y = Math.max(20, Math.min(floor - 20, f.y));
-    if (f.x < -80) f.x = W + 60; if (f.x > W + 80) f.x = -60;
-    const speed = Math.hypot(f.vx, f.vy);
-    f.ph += dt * (4 + speed * 0.06);
-    drawFish(f, L, Math.atan2(f.vy, f.vx));
-  }
 
-  // bubbles
-  if (cfg.bubbles && Math.random() < dt * 3) bubbles.push({ x: rand(0, W), y: floor, r: rand(1.5, 5), ph: Math.random() * 6 });
-  ctx.strokeStyle = "rgba(220,245,255,0.55)"; ctx.lineWidth = 1;
-  for (let i = bubbles.length - 1; i >= 0; i--) {
-    const b = bubbles[i];
-    b.y -= (30 + b.r * 12) * dt; b.x += Math.sin(T * 2 + b.ph) * 12 * dt;
-    if (b.y < -10) { bubbles.splice(i, 1); continue; }
-    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.283); ctx.stroke();
-  }
-  // vignette
-  const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,8,16,0.55)");
-  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
-  requestAnimationFrame(frame);
-}
+      function meshBasicToStandardMesh(object) {
+        let oldMat = object.material;
+        let newMat = new THREE.MeshStandardMaterial();
+        //THREE.MeshStandardMaterial.prototype.copy.call( newMat, oldMat );
+        //newMat.copy(oldMat);
+        newMat.map = oldMat.map;
+        object.material = newMat;
+      }
 
-function drawFish(f, L, ang) {
-  const s = f.s, flip = Math.cos(ang) < 0;
-  ctx.save(); ctx.translate(f.x, f.y);
-  ctx.rotate(flip ? ang - Math.PI : ang); if (flip) ctx.scale(-1, 1);
-  const wag = Math.sin(f.ph) * 0.35, H2 = L * (s.len > 55 ? 0.55 : 0.32);
-  // tail
-  ctx.fillStyle = s.fin; ctx.save(); ctx.translate(-L * 0.45, 0); ctx.rotate(wag);
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-L * 0.32, -H2 * 0.75); ctx.lineTo(-L * 0.24, 0); ctx.lineTo(-L * 0.32, H2 * 0.75); ctx.closePath(); ctx.fill();
-  ctx.restore();
-  // fins
-  ctx.beginPath(); ctx.moveTo(-L * 0.1, -H2 * 0.8); ctx.quadraticCurveTo(L * 0.05, -H2 * 1.6, L * 0.18, -H2 * 0.7); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(-L * 0.1, H2 * 0.8); ctx.quadraticCurveTo(L * 0.02, H2 * (1.3 + wag * 0.3), L * 0.12, H2 * 0.7); ctx.fill();
-  // body
-  const bg = ctx.createLinearGradient(0, -H2, 0, H2);
-  bg.addColorStop(0, s.body); bg.addColorStop(1, shade(s.body, 0.6));
-  ctx.fillStyle = bg; ctx.beginPath(); ctx.ellipse(0, 0, L * 0.5, H2, 0, 0, 6.283); ctx.fill();
-  if (s.stripe) {
-    ctx.strokeStyle = s.stripe; ctx.lineWidth = L * 0.06;
-    for (const sx of [-0.15, 0.12]) { ctx.beginPath(); ctx.ellipse(L * sx, 0, L * 0.03, H2 * 0.92, 0, 0, 6.283); ctx.stroke(); }
-  }
-  // eye
-  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(L * 0.3, -H2 * 0.2, L * 0.07, 0, 6.283); ctx.fill();
-  ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(L * 0.32, -H2 * 0.2, L * 0.04, 0, 6.283); ctx.fill();
-  ctx.restore();
-}
-function shade(hex, k) {
-  const v = parseInt(hex.slice(1), 16);
-  return `rgb(${((v >> 16) & 255) * k | 0},${((v >> 8) & 255) * k | 0},${(v & 255) * k | 0})`;
-}
+      function onWindowResize() {
+        if (resizeWidth) {
+          let aspect = window.innerHeight / window.innerWidth;
+          camera.left = frustumSize / -2;
+          camera.right = frustumSize / 2;
+          camera.top = (frustumSize * aspect) / 2;
+          camera.bottom = (-frustumSize * aspect) / 2;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        } else {
+          let aspect = window.innerWidth / window.innerHeight;
+          camera.left = (-aspect * frustumSize) / 2;
+          camera.right = (aspect * frustumSize) / 2;
+          camera.top = frustumSize / 2;
+          camera.bottom = -frustumSize / 2;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+      }
 
-addEventListener("mousemove", e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.t = performance.now(); });
-addEventListener("mouseout", () => { mouse.x = mouse.y = -1e4; });
-addEventListener("mousedown", e => {
-  if (!cfg.food) return;
-  for (let i = 0; i < 8; i++) food.push({ x: e.clientX + rand(-20, 20), y: e.clientY + rand(-8, 8), vy: rand(5, 20), ph: Math.random() * 6, life: 6 });
-  mouse.t = 0;                       // dropping food shouldn't scare them
-});
-addEventListener("resize", resize);
+      function render() {
+        //fps control
+        setTimeout(function () {
+          requestAnimationFrame(render);
+        }, 1000 / fps);
 
-function livelyPropertyListener(name, val) {
-  if (name === "fish") { cfg.fish = +val; spawnFish(cfg.fish); }
-  else if (name === "food") cfg.food = !!val;
-  else if (name === "rays") cfg.rays = !!val;
-  else if (name === "bubbles") cfg.bubbles = !!val;
-}
+        orbitalControl.update();
 
-resize();
-requestAnimationFrame(frame);
-</script>
-</body>
+        const time = -performance.now() / 1000;
+        if (canvasTextureArtist != null) {
+          canvasTextureArtist.needsUpdate = true;
+        }
+
+        if (canvasTextureClock != null) {
+          canvasTextureClock.needsUpdate = true;
+        }
+
+        if (canvasTexturePhoto != null) {
+          canvasTexturePhoto.needsUpdate = true;
+        }
+
+        if (htmlVideoScreenObject != null) {
+          if (isSignalNotFound) {
+            htmlVideo.play();
+            htmlVideoScreenObject.visible = true;
+          } else {
+            htmlVideo.pause();
+            htmlVideoScreenObject.visible = false;
+          }
+        }
+
+        composer.render();
+        //stats.update();
+      }
+
+      init();
+      render();
+
+      //helpers
+      function showScene() {
+        document.getElementById("loader").style.visibility = "collapse";
+        document.getElementById("container").classList.toggle("fadeIn");
+      }
+    </script>
+    <script src="js/color-thief.umd.js"></script>
+    <script type="text/javascript">
+      const colorThief = new ColorThief();
+      let ctxArtist = canvasArtist.getContext("2d");
+      let ctxPhoto = canvasPhoto.getContext("2d");
+      let albumImg = new Image();
+      let photoImg = new Image();
+
+      //ref: https://stackoverflow.com/questions/2756575/drawing-text-to-canvas-with-font-face-does-not-work-at-the-first-time
+      var newFont = new FontFace("digib", "url(./fonts/DS-DIGIB.TTF)", {
+        weight: "normal",
+      });
+      newFont.load().then(function (font) {
+        document.fonts.add(font);
+      });
+
+      window.onload = () => {
+        if (isDebugging) {
+          isSignalNotFound = true;
+          photoImg.src = "photos//jellyfish.jpg";
+        }
+      };
+
+      function livelyPropertyListener(name, val) {
+        switch (name) {
+          case "imgSelect":
+            {
+              photoImg.src = val;
+            }
+            break;
+          case "xAngleCamera":
+            if (cameraContainer != null) {
+              cameraContainer.rotation.x = (Math.PI / 180) * val;
+            }
+            break;
+          case "yAngleCamera":
+            if (cameraContainer != null) {
+              cameraContainer.rotation.y = (Math.PI / 180) * val;
+            }
+            break;
+          case "zoomCamera":
+            if (camera != null) {
+              camera.zoom = val;
+              camera.updateProjectionMatrix();
+            }
+          case "30fps":
+            fps = val ? 24 : 60;
+            break;
+        }
+      }
+
+      photoImg.onload = () => {
+        ctxPhoto.clearRect(0, 0, canvasPhoto.width, canvasPhoto.height);
+
+        ctxPhoto.filter = "brightness(90%)";
+        drawImageProp(ctxPhoto, photoImg);
+
+        var gradient = ctxPhoto.createLinearGradient(canvasPhoto.width, 0, 0, 0);
+        gradient.addColorStop(0, "rgba(55,55,55,0.75)");
+        gradient.addColorStop(1, "rgba(0,0,0,0)");
+        ctxPhoto.fillStyle = gradient;
+        ctxPhoto.fillRect(0, 0, canvasPhoto.width, canvasPhoto.height);
+      };
+
+      let songTitle = "",
+        songArtist = "",
+        albumColor = [225, 225, 225];
+
+      function livelyCurrentTrack(data) {
+        let obj = JSON.parse(data);
+        if (obj == null) {
+          isSignalNotFound = true;
+          setLightColor(45 / 255, 45 / 255, 45 / 255);
+          document.body.style.setProperty("--gradientColor1", "#2d2d2d");
+        } else {
+          songTitle = obj.Title;
+          songArtist = obj.Artist;
+
+          isSignalNotFound = false;
+          if (obj.Thumbnail == null) {
+            ctxArtist.clearRect(0, 0, canvasArtist.width, canvasArtist.height);
+            ctxArtist.textAlign = "center";
+            ctxArtist.font = songTitle.length > 20 ? "27px Arial, sans-serif" : "54px Arial, sans-serif";
+            ctxArtist.fillStyle = `rgb(225,225,225)`;
+            ctxArtist.fillText(songTitle, canvasArtist.width / 2, 25 + canvasArtist.height / 2);
+            albumColor = [225, 225, 225];
+
+            setLightColor(45 / 255, 45 / 255, 45 / 255);
+            document.body.style.setProperty("--gradientColor1", "#2d2d2d");
+          } else {
+            albumImg.src = "data:image/png;base64, " + obj.Thumbnail;
+          }
+        }
+      }
+
+      var lastBass = 1;
+      function livelyAudioListener(audioArray) {
+        if (isSignalNotFound) return;
+
+        let bass = 0,
+          audioIntensity = 1;
+        for (let i = 0; i <= 40; i++) bass += audioArray[i] * 2;
+        bass /= 40 * 2 * 0.1;
+        audioIntensity -= 0.1;
+        audioIntensity = (Math.floor(bass * 0.5 * 5) * 10) / 100;
+        if (audioIntensity > 1) audioIntensity = 1;
+        if (audioIntensity < 0) audioIntensity = 0;
+
+        if (musicLight != null) {
+          musicLight.intensity = musicLightIntensity * audioIntensity;
+        }
+      }
+
+      albumImg.onload = () => {
+        albumColor = colorThief.getColor(albumImg);
+
+        ctxArtist.clearRect(0, 0, canvasArtist.width, canvasArtist.height);
+
+        // ctxArtist.textAlign = "center";
+        // ctxArtist.font = songTitle.length > 20 ? "16px Arial, sans-serif" : "25px Arial, sans-serif";
+        // ctxArtist.fillStyle = `rgb(${albumColor.toString()}`;
+        // ctxArtist.fillText(songTitle, canvasArtist.width / 2, 125 + canvasArtist.height / 2);
+
+        ctxArtist.filter = "blur(20px) brightness(90%)";
+        ctxArtist.drawImage(albumImg, 0, 0, canvasArtist.width, canvasArtist.height);
+        ctxArtist.filter = "none";
+        ctxArtist.drawImage(albumImg, canvasArtist.width / 2 - 150, canvasArtist.height / 2 - 150, 300, 300);
+
+        setLightColor(albumColor[0] / 255, albumColor[1] / 255, albumColor[2] / 255);
+        document.body.style.setProperty("--gradientColor1", `rgb(${albumColor.toString()}`);
+      };
+
+      function setLightColor(r,g,b)
+      {
+        musicLight?.color.setRGB(r, g, b);
+        soundbarMaterial?.color.setRGB(r, g, b);
+      }
+
+      function setMouseParallax() {
+        this.onmousemove = mouseMove;
+        function mouseMove(event) {
+          if (cameraContainer == null) return;
+
+          const x = ((Math.PI / 180) * (window.innerWidth - event.pageX * 1)) / 90;
+          const y = ((Math.PI / 180) * (window.innerHeight - event.pageY * 1)) / 90;
+
+          cameraContainer.rotation.x = (Math.PI / 180) * -30 - y;
+          cameraContainer.rotation.y = (Math.PI / 180) * 30 - x;
+        }
+      }
+
+      function resetMouse() {
+        this.onmousedown = null;
+      }
+
+      //https://techfunda.com/howto/1077/digital-clock-animation
+      let ctxClock = canvasClock.getContext("2d");
+      function updateClock() {
+        let date = new Date();
+        let str = getTime(date.getHours(), date.getMinutes(), date.getSeconds());
+
+        ctxClock.clearRect(0, 0, canvasClock.width, canvasClock.height);
+        ctxClock.font = "125px digib";
+        ctxClock.fillStyle = "white";
+        ctxClock.textBaseline = "middle";
+        ctxClock.textAlign = "center";
+        ctxClock.fillText(str, canvasClock.width / 2, canvasClock.height / 2);
+      }
+
+      function getTime(hour, min, sec) {
+        var curTime;
+        if (hour < 10) curTime = "0" + hour.toString();
+        else curTime = hour.toString();
+
+        if (min < 10) curTime += ":0" + min.toString();
+        else curTime += ":" + min.toString();
+
+        /* if (sec < 10) curTime += ":0" + sec.toString();
+        else curTime += ":" + sec.toString(); */
+        return curTime;
+      }
+      setInterval(updateClock, 1000);
+
+      //helpers
+      //ref: https://stackoverflow.com/questions/21961839/simulation-background-size-cover-in-canvas
+      function drawImageProp(ctx, img, x, y, w, h, offsetX, offsetY) {
+        if (arguments.length === 2) {
+          x = y = 0;
+          w = ctx.canvas.width;
+          h = ctx.canvas.height;
+        }
+
+        // default offset is center
+        offsetX = typeof offsetX === "number" ? offsetX : 0.5;
+        offsetY = typeof offsetY === "number" ? offsetY : 0.5;
+
+        // keep bounds [0.0, 1.0]
+        if (offsetX < 0) offsetX = 0;
+        if (offsetY < 0) offsetY = 0;
+        if (offsetX > 1) offsetX = 1;
+        if (offsetY > 1) offsetY = 1;
+
+        var iw = img.width,
+          ih = img.height,
+          r = Math.min(w / iw, h / ih),
+          nw = iw * r, // new prop. width
+          nh = ih * r, // new prop. height
+          cx,
+          cy,
+          cw,
+          ch,
+          ar = 1;
+
+        // decide which gap to fill
+        if (Math.round(nw) < w) ar = w / nw;
+        if (Math.abs(ar - 1) < 1e-14 && Math.round(nh) < h) ar = h / nh; // updated
+        nw *= ar;
+        nh *= ar;
+
+        // calc source rectangle
+        cw = iw / (nw / w);
+        ch = ih / (nh / h);
+
+        cx = (iw - cw) * offsetX;
+        cy = (ih - ch) * offsetY;
+
+        // make sure source rectangle is valid
+        if (cx < 0) cx = 0;
+        if (cy < 0) cy = 0;
+        if (cw > iw) cw = iw;
+        if (ch > ih) ch = ih;
+
+        ctx.drawImage(img, cx, cy, cw, ch, x, y, w, h);
+      }
+
+      //ref: https://stackoverflow.com/questions/17411991/html5-canvas-rotate-image
+      // x,y position of image center
+      function drawImage(ctx, image, x, y, scaleX, scaleY, degree) {
+        ctx.setTransform(scaleX, 0, 0, scaleY, x, y);
+        ctx.rotate((degree * Math.PI) / 180);
+        ctx.drawImage(image, -image.width / 2, -image.height / 2);
+        ctx.resetTransform();
+      }
+    </script>
+  </body>
 </html>

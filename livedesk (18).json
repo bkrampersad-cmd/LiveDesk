@@ -1,0 +1,13 @@
+{
+  "id": "",
+  "title": "Music TV (LQ)",
+  "type": "web",
+  "source": "index.html",
+  "thumbnail": "5hhxt0u4.jpg",
+  "author": "rocksdanister",
+  "description": "TV that shows currently playing music",
+  "lively_properties": true,
+  "origin": "lively:zmijuhra.1n3",
+  "license": "MIT (rocksdanister); TV model CC BY 4.0 visualdiscette; HDRI CC0 Poly Haven",
+  "url": "https://github.com/rocksdanister/audio-visualizer-wallpaper"
+}

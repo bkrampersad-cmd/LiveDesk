@@ -1,25 +1,38 @@
 {
-  "fish": {
-    "type": "slider",
-    "text": "Fish",
-    "min": 4,
-    "max": 40,
+  "imgSelect": {
+    "type": "folderDropdown",
+    "value": "jellyfish.jpg",
+    "text": "Picture Frame",
+    "filter": "*.jpg|*.png",
+    "folder": "photos"
+  },
+  "xAngleCamera": {
+    "max": 60,
+    "min": -60,
     "step": 1,
-    "value": 16
+    "text": "Vertical",
+    "type": "slider",
+    "value": -30
   },
-  "food": {
-    "type": "checkbox",
-    "text": "Click drops food",
-    "value": true
+  "yAngleCamera": {
+    "max": 120,
+    "min": -120,
+    "step": 1,
+    "text": "Horizontal",
+    "type": "slider",
+    "value": 30
   },
-  "rays": {
-    "type": "checkbox",
-    "text": "Light rays",
-    "value": true
+  "zoomCamera": {
+    "max": 2.5,
+    "min": 0.5,
+    "step": 0.01,
+    "text": "Zoom",
+    "type": "slider",
+    "value": 1.25
   },
-  "bubbles": {
+  "30fps": {
     "type": "checkbox",
-    "text": "Bubbles",
-    "value": true
+    "value": true,
+    "text": "24 Fps cap"
   }
 }

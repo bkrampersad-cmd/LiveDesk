@@ -1,3 +1,13 @@
-{ "id": "", "title": "Aurora Clock", "type": "web", "source": "index.html", "thumbnail": "thumbnail.png",
-  "author": "LiveDesk", "description": "Live: drifting aurora curtains and a clock. The light follows your mouse.",
-  "lively_properties": true }
+{
+  "id": "",
+  "title": "Medusae",
+  "type": "web",
+  "source": "jellyfish.html",
+  "thumbnail": "lively_t.jpg",
+  "author": "Jay Weeks",
+  "description": "Soft body jellyfish simulation.",
+  "lively_properties": false,
+  "origin": "lively:nps35xrp.5eh",
+  "license": "Artistic License 2.0 (Jay Weeks); modified by rocksdanister, changes listed in license.txt",
+  "url": "https://github.com/jpweeks/particulate-medusae"
+}

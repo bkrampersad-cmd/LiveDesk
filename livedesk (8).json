@@ -1,0 +1,13 @@
+{
+  "id": "",
+  "title": "Music Tunnel",
+  "type": "web",
+  "source": "index.html",
+  "thumbnail": "thumbnail.jpg",
+  "author": "rocksdanister",
+  "description": "Mesmerizing infinite music tunnel",
+  "lively_properties": true,
+  "origin": "lively:spfaevge.qza",
+  "license": "MIT (rocksdanister; shader MIT Inigo Quilez); photo Pexels",
+  "url": "https://github.com/rocksdanister/audio-visualizer-wallpaper"
+}

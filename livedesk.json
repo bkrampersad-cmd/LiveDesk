@@ -1,10 +1,13 @@
 {
   "id": "",
+  "title": "Living Room",
   "type": "web",
-  "thumbnail": "thumbnail.png",
-  "author": "LiveDesk",
+  "source": "index.html",
+  "thumbnail": "5hhxt0u4.jpg",
+  "author": "rocksdanister",
+  "description": "A lively room with music, visualizer and more!",
   "lively_properties": true,
-  "title": "Aquarium",
-  "description": "Interactive: a sunlit reef tank. Fish swim in schools and dart away from your cursor; click to sprinkle food and watch them come and eat it.",
-  "source": "index.html"
+  "origin": "lively:mylulkt4.dn1",
+  "license": "MIT (rocksdanister); room model CGTrader royalty-free; photos Pexels",
+  "url": "https://github.com/rocksdanister/audio-visualizer-wallpaper"
 }
