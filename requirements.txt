@@ -1,0 +1,14 @@
+# Runtime (bundled into the exe by build_exe.bat)
+PySide6>=6.7.0          # Qt widgets + QtWebEngine (Chromium) + QtMultimedia (FFmpeg)
+psutil>=5.9.0           # security.py parent-process check + Lively system-info API
+numpy>=1.26             # audio spectrum (livelyAudioListener)
+soundcard>=0.4.3        # WASAPI loopback capture of system audio
+winrt-runtime>=2.0      # Windows media session (now-playing song for music wallpapers)
+winrt-Windows.Foundation>=2.0
+winrt-Windows.Foundation.Collections>=2.0
+winrt-Windows.Media.Control>=2.0
+winrt-Windows.Storage.Streams>=2.0
+Pillow>=10.4.0          # gen_icon.py (icon.ico) - not imported by the app at runtime
+pyinstaller>=6.10.0
+# Only needed to re-run generate_manual.py (rebuilding "User Manual.pdf")
+reportlab>=4.0.0
